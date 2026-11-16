@@ -1,0 +1,13 @@
+{
+  "name": "melon",
+  "description": "Orca 用 Melon ワークフロープラグインのビルド環境",
+  "scripts": {},
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^7.0.2"
+  },
+  "private": true
+}

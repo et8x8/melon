@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.18.5/.schema/devbox.schema.json",
+  "packages": [
+    "nodejs@22",
+    "esbuild@latest"
+  ],
+  "shell": {
+    "init_hook": [],
+    "scripts": {
+      "build": [
+        "esbuild plugin/src/worker.ts --bundle --platform=node --format=esm --outfile=plugin/dist/worker.mjs --external:'node:*' --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" --log-level=warning",
+        "esbuild plugin/editor/main.ts --bundle --format=esm --outfile=plugin/dist/editor.js --log-level=warning"
+      ],
+      "typecheck": [
+        "npx tsc -p plugin --noEmit"
+      ],
+      "test": [
+        "node --experimental-strip-types --test test/*.test.ts"
+      ]
+    }
+  }
+}

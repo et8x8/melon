@@ -1,0 +1,11 @@
+# エージェントがユーザーの回答待ちで止まったときの通知を確認するためのワークフロー
+name: ask-user
+description: AskUserQuestion で回答待ちになる(通知とタブの強調の確認用)
+target: melon
+steps:
+  - id: ask
+    type: agent
+    agent: claude
+    prompt: |
+      AskUserQuestion ツールで、好きな色が赤と青のどちらかを質問してください。
+      回答を受け取ったら、その色を color.txt に書いて終了してください。

@@ -1,0 +1,11 @@
+# 依存パッケージ(devbox run -- npm install で復元する)
+node_modules/
+
+# devbox のローカル状態(devbox.json と devbox.lock は管理する)
+.devbox/
+
+# ワークフロー実行履歴(実行ごとに生成される)
+.melon/runs/
+
+# macOS
+.DS_Store

@@ -1,0 +1,5 @@
+# 事前登録する実行先リポジトリ。ワークフローの `target` に、ここの名前を書ける。
+# ここに無い名前は、Orca に登録済みのリポジトリ(表示名)から探す。
+# パスは .melon からの相対パスか絶対パス。Orca への登録(orca repo add)は別途必要。
+repos: {}
+#  example-app: /Users/you/src/example-app

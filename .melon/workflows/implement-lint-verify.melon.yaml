@@ -1,0 +1,25 @@
+# Claude Code で実装 -> コマンドで確認(Lint の代わり) -> Codex で検証
+name: implement-lint-verify
+description: Claude Code で実装し、コマンドで確認し、Codex で検証する
+target: melon          # repos.yaml の名前、または Orca 登録済みリポジトリの表示名
+inputs:
+  task: hello.txt というファイルを作り、1 行目に "hello melon" と書いてください。他のファイルは触らないでください。
+steps:
+  - id: implement
+    type: agent
+    agent: claude
+    prompt: |
+      ${inputs.task}
+      作業が終わったら、質問せずに終了してください。
+  - id: lint
+    type: command
+    run: |
+      test -f hello.txt
+      grep -q "hello melon" hello.txt
+      echo "lint ok"
+  - id: verify
+    type: agent
+    agent: codex
+    prompt: |
+      hello.txt の内容を読み、1 行目が "hello melon" であることを確認してください。
+      ファイルは変更しないでください。確認できたら「OK」とだけ答えてください。

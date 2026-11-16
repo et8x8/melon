@@ -1,0 +1,84 @@
+{
+  "manifestVersion": 2,
+  "id": "melon",
+  "name": "Melon Workflows",
+  "version": "0.1.0",
+  "description": "YAML で書いた AI エージェントのワークフローを、別リポジトリの専用 worktree で実行します(プロトタイプ)。",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "dist/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "melon",
+        "title": "Melon Workflows",
+        "icon": "blocks",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "workflow-graph",
+        "title": "フロー図",
+        "extensions": [
+          ".melon.yaml",
+          ".melon.yml"
+        ],
+        "entry": "editor/index.html",
+        "priority": "option",
+        "frame": "isolated"
+      }
+    ],
+    "commands": [
+      {
+        "id": "melon.status",
+        "title": "Melon: 実行状況を表示"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "melon",
+        "text": "Melon",
+        "icon": "blocks",
+        "tooltip": "Melon ワークフローの実行状況",
+        "command": "melon.status"
+      }
+    ],
+    "settings": [
+      {
+        "key": "melonDir",
+        "title": ".melon ディレクトリ",
+        "description": "空ならプラグインの隣の .melon を使う(絶対パス)",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "orcaBin",
+        "title": "orca 実行ファイル",
+        "description": "空なら PATH 上の orca、なければ macOS アプリ同梱のものを使う",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "pollMs",
+        "title": "状態確認の間隔(ミリ秒)",
+        "type": "integer",
+        "default": 3000,
+        "minimum": 500,
+        "maximum": 60000
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ]
+}
