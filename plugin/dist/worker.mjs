@@ -7734,6 +7734,7 @@ var OrcaCli = class {
 
 // plugin/src/worker.ts
 var DEFAULT_MELON_DIR = resolve2(dirname(fileURLToPath(import.meta.url)), "..", "..", ".melon");
+var PLUGIN_KEY = "local.melon";
 function activate(orca) {
   const active = /* @__PURE__ */ new Map();
   const refreshStatusBar = () => {
@@ -7779,9 +7780,9 @@ function activate(orca) {
     const run = await startRun(await context(), input.file, { target: input.target, inputs: input.inputs });
     return { runId: run.id };
   });
-  orca.commands.register("melon.status", () => {
-    const runs = [...active.values()];
-    return runs.length === 0 ? "\u5B9F\u884C\u4E2D\u306E\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u306F\u3042\u308A\u307E\u305B\u3093" : runs.map((r) => `${r.workflow}: ${r.status}`).join("\n");
+  orca.commands.register("melon.status", async () => {
+    const { cli } = await context();
+    await cli.json(["plugin", "open", PLUGIN_KEY, "--panel", "melon"]);
   });
 }
 export {

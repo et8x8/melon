@@ -10,6 +10,9 @@ import type { RunState } from './protocol'
 /** このプラグイン(plugin/dist/worker.mjs)の親ディレクトリ直下の `.melon` を既定の設定置き場とする。 */
 const DEFAULT_MELON_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '.melon')
 
+/** `orca plugin open` に渡すプラグインキー。フォルダから読み込んだ開発用プラグインは `local.<id>`。 */
+const PLUGIN_KEY = 'local.melon'
+
 export default function activate(orca: OrcaWorkerApi): void {
   /** 実行中(blocked 含む)の実行。ステータスバー表示に使う。 */
   const active = new Map<string, RunState>()
@@ -63,8 +66,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { runId: run.id }
   })
 
-  orca.commands.register('melon.status', () => {
-    const runs = [...active.values()]
-    return runs.length === 0 ? '実行中のワークフローはありません' : runs.map((r) => `${r.workflow}: ${r.status}`).join('\n')
+  // ステータスバーの押下で右サイドバーの Melon パネルを開く。
+  // ワーカー API にパネルを開く呼び出しはないため、`orca plugin open` を CLI 経由で呼ぶ。
+  // サイドバーが閉じていれば開き、ウィンドウの前面化やフォーカス移動はしない。
+  orca.commands.register('melon.status', async () => {
+    const { cli } = await context()
+    await cli.json(['plugin', 'open', PLUGIN_KEY, '--panel', 'melon'])
   })
 }
