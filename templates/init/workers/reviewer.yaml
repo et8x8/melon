@@ -1,0 +1,32 @@
+---
+id: reviewer
+kind: worker
+name: レビュアー
+description: 作業ブランチの差分を仕様適合・脆弱性・保守性の観点でレビューし、承認可否と指摘を返す読み取り専用ワーカー
+tags: [review, readonly]
+outputs: [approved, findings]
+---
+agent: agents/reviewer
+
+prompts:
+  - prompts/common.md
+  - prompts/reviewer.md
+
+sandbox:
+  read_allow: ["${WORKTREE}"]
+  write_allow: []
+  network_allow_domains: []
+  secrets_proxy: true
+
+command_policy:
+  deny_commands: ["git push", "git commit", "rm"]
+
+allowed_diff_paths: []
+
+outputs:
+  approved:
+    type: boolean
+    description: 修正なしで PR にしてよいか
+  findings:
+    type: string
+    description: 修正が必要な指摘（ファイルパス:行番号 — 問題 — 修正案）。なければ空文字

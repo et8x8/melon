@@ -1,0 +1,7 @@
+.git
+.github
+.state
+.devbox
+docs
+*.md
+!templates/**/*.md

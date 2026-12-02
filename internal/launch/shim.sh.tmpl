@@ -1,0 +1,142 @@
+#!/bin/sh
+# 禁止コマンド用 PATH ラッパー（yesand がワーカーの起動時に workers/<id>.yaml の
+# command_policy.deny_commands から生成する。直接編集しないこと）
+#
+# サンドボックス内で単体で動くよう、POSIX sh の機能だけで書いている。
+# 禁止ルールに一致したら実行せずに終了コード 126 で終わり、一致しなければ
+# PATH 上の本物のコマンドへ処理を引き継ぐ。
+set -f
+
+SHIM_NAME='@@SHIM_NAME@@'
+IS_GIT='@@IS_GIT@@'
+# 1 行 1 ルール。各ルールは空白区切りの語で、
+#   - で始まらない語 : 先頭から順に一致すべき位置引数（git の場合はサブコマンドから）
+#   -- で始まる語    : 含まれているべき長いオプション
+#   - で始まる語     : 含まれているべき短いオプション文字（-rf は r と f の両方）
+RULES='@@RULES@@'
+# 1 ならコマンド自体を禁止する
+DENY_ALL='@@DENY_ALL@@'
+
+SHIM_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+
+# PATH から自分以外の実体を探す
+find_real() {
+  _saved_ifs=$IFS
+  IFS=:
+  for _d in $PATH; do
+    IFS=$_saved_ifs
+    [ -n "$_d" ] || continue
+    _rd=$(CDPATH='' cd -- "$_d" 2>/dev/null && pwd -P) || continue
+    [ "$_rd" = "$SHIM_DIR" ] && continue
+    if [ -f "$_d/$SHIM_NAME" ] && [ -x "$_d/$SHIM_NAME" ]; then
+      printf '%s\n' "$_d/$SHIM_NAME"
+      return 0
+    fi
+  done
+  IFS=$_saved_ifs
+  return 1
+}
+
+NL='
+'
+POS=''
+SHORTS=''
+LONGS=''
+
+add_pos() {
+  if [ -z "$POS" ]; then POS=$1; else POS="$POS$NL$1"; fi
+}
+
+# 引数を位置引数・短いオプション文字・長いオプションに分解する
+skip_global=$IS_GIT
+expect_value=0
+end_of_opts=0
+for _a in "$@"; do
+  if [ "$expect_value" = 1 ]; then
+    expect_value=0
+    continue
+  fi
+  if [ "$skip_global" = 1 ]; then
+    # git のグローバルオプション（サブコマンドより前）を読み飛ばす
+    case $_a in
+      -C | -c | --git-dir | --work-tree | --namespace | --super-prefix | --config-env)
+        expect_value=1
+        continue
+        ;;
+      --) skip_global=0; continue ;;
+      -*) continue ;;
+      *) skip_global=0; add_pos "$_a"; continue ;;
+    esac
+  fi
+  if [ "$end_of_opts" = 1 ]; then
+    add_pos "$_a"
+    continue
+  fi
+  case $_a in
+    --) end_of_opts=1 ;;
+    --*)
+      _long=${_a%%=*}
+      LONGS="$LONGS$NL$_long"
+      case $_long in
+@@LONG_ALIASES@@
+      esac
+      ;;
+    -?*) SHORTS="$SHORTS${_a#-}" ;;
+    *) add_pos "$_a" ;;
+  esac
+done
+@@SHORT_ALIASES@@
+
+# 1 つのルールが引数に一致するか
+match_rule() {
+  _idx=0
+  for _tok in $1; do
+    case $_tok in
+      --*)
+        printf '%s\n' "$LONGS" | grep -qx -e "$_tok" || return 1
+        ;;
+      -*)
+        _letters=${_tok#-}
+        while [ -n "$_letters" ]; do
+          _rest=${_letters#?}
+          _ch=${_letters%"$_rest"}
+          _letters=$_rest
+          case $SHORTS in
+            *"$_ch"*) ;;
+            *) return 1 ;;
+          esac
+        done
+        ;;
+      *)
+        _idx=$((_idx + 1))
+        _word=$(printf '%s\n' "$POS" | sed -n "${_idx}p")
+        [ "$_word" = "$_tok" ] || return 1
+        ;;
+    esac
+  done
+  return 0
+}
+
+deny() {
+  printf '%s\n' "[command-policy] '$1' はこのワーカーでは禁止されています。必要なら司令塔へエスカレーションしてください。" >&2
+  if [ -n "${AGENT_SHIM_LOG:-}" ]; then
+    printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >>"$AGENT_SHIM_LOG" 2>/dev/null || :
+  fi
+  exit 126
+}
+
+[ "$DENY_ALL" = 1 ] && deny "$SHIM_NAME"
+
+_saved_ifs=$IFS
+IFS=$NL
+for _rule in $RULES; do
+  IFS=$_saved_ifs
+  match_rule "$_rule" && deny "$SHIM_NAME $_rule"
+done
+IFS=$_saved_ifs
+
+if ! _real=$(find_real); then
+  printf '%s\n' "[command-policy] $SHIM_NAME の実体が PATH に見つかりません" >&2
+  exit 127
+fi
+exec "$_real" "$@"

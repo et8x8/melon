@@ -1,0 +1,184 @@
+# yesand の設定（運用定義ディレクトリ直下に置く）
+#
+# yesand バイナリは既定値を持たないため、ここに書いた値だけを使う。
+# パスには ${変数} / ${変数:-既定値} / ~ が使える。未定義で既定値もない変数を含むパスは
+# 警告を出して除外する（空文字に展開して意図しない範囲を許可しないため）。
+# yesand が用意する変数: WORKTREE（作業 worktree）、OUTPUT_DIR（戻り値の出力先）、
+# CONTROL_REPO（運用定義ディレクトリ）、RUN_STATE_DIR（実行ごとの状態ディレクトリ）
+
+# この設定ファイルの形式のバージョン（yesand バイナリが対応する値と一致しないと起動しない）
+schema_version: 1
+
+defaults:
+  # workflows/・steps/ で max_steps 未指定時の既定上限
+  max_steps: 50
+  # worker ステップの既定タイムアウト（分）
+  worker_timeout_minutes: 120
+  # command ステップの既定タイムアウト（秒）
+  command_timeout_seconds: 1800
+
+orca:
+  # orca CLI の実行ファイル（空なら環境変数 ORCA_CLI_COMMAND → Linux では orca-ide → orca の順に使う）
+  command: ""
+  # すべての orca 呼び出しに付ける --environment（ペアリング先ではなくこのマシンの Orca を使う）
+  environment: local
+  # エージェント TUI の起動待ち（ミリ秒）
+  tui_idle_timeout_ms: 120000
+  # メールボックス待ち 1 回あたりの上限（ミリ秒）。定期確認（タスクの状態・止まった画面）の間隔の単位を兼ねる
+  check_wait_ms: 5000
+  # ワーカーは完了報告（worker_done）・質問（ask）・権限追加の要求（escalation）を Orca の orchestration で送る。
+  # そのため、サンドボックス内から orca CLI と Orca の制御ソケットを使えるようにする。
+  # ソケットに接続できるワーカーは、Orca 経由でサンドボックス外のターミナルを作れる。これは仕様で許容した既知の制約
+  # （Orca の仕様変更で壊れない公式の経路を優先する。基本設計書 6.2）。
+  # Orca のユーザーデータディレクトリには鍵ファイルがあるため、ディレクトリごとは許可せず、必要なものだけを OS ごとに許可する
+  sandbox_read_paths:
+    darwin:
+      # orca CLI 本体（Orca.app の Contents。CLI は同梱の Electron を Node として動かす）
+      - "${ORCA_CLI_BIN_DIR}/../.."
+      # 制御ソケットの場所などを記した設定ファイル
+      - "${ORCA_USER_DATA_PATH}/orca-runtime.json"
+    linux:
+      # orca CLI の起動スクリプトと、それが動かす Node・CLI 本体
+      - "${ORCA_USER_DATA_PATH}/cli/bin"
+      - "${ORCA_USER_DATA_PATH}/orcad-artifacts"
+      # 制御ソケットの場所などを記した設定ファイル
+      - "${ORCA_USER_DATA_PATH}/orca-runtime.json"
+  # 制御ソケットの場所を記した設定ファイル。ワーカーの起動のたびに、ここに記された unix ソケットだけを個別に許可する
+  # （ソケットのファイル名は Orca の起動ごとに変わる。ディレクトリ単位の許可は Linux で配下の再帰的な読み取り許可になる）
+  runtime_file: "${ORCA_USER_DATA_PATH}/orca-runtime.json"
+  # orca CLI がワーカー自身のターミナル・ペインを特定するための変数
+  worker_pass_env:
+    - ORCA_TERMINAL_HANDLE
+    - ORCA_PANE_KEY
+    - ORCA_TAB_ID
+    - ORCA_WORKTREE_ID
+    - ORCA_WORKSPACE_ID
+    - ORCA_USER_DATA_PATH
+    - ORCA_CLI_BIN_DIR
+
+nono:
+  # true: ワーカーとサンドボックス付き command を nono run でラップする（パス・通信をカーネルで制限する）。
+  # false: Docker コンテナなどカーネルサンドボックス（Linux Landlock 等）が使えない環境向け。nono でラップせず、
+  #        コンテナ境界・PATH ラッパー・allowed_diff_paths・ワークフロー検証で運用する（パス・通信の制限と secrets_proxy は効かない）
+  enabled: true
+  # nono の実行ファイル（enabled: true のときは必須）
+  command: nono
+  # nono run に常に付ける引数（例: ["--silent"]）
+  extra_args: []
+
+knowledge:
+  # knowledge/raw/ の件数がこの値以上になったら、実行終了時にキュレーションを促す
+  curate_threshold: 20
+
+projects:
+  # 対象プロジェクトの要約インデックス（.state/projects-index/）の有効期間（時間）。
+  # 最後の要約の更新からこれを過ぎると、yesand projects list で更新が必要（stale）と表示する
+  index_ttl_hours: 24
+
+# エージェント CLI ごとの起動引数の変換（CLI アダプタ層）
+# 認証方式ごとの必要パス・通信先は要 PoC（基本設計書 9 章 2）。
+clis:
+  claude:
+    command: claude
+    # 権限確認の対話で止まらないようにする。安全性は nono（パス・通信）と PATH shim（禁止コマンド）が担う
+    args: ["--dangerously-skip-permissions"]
+    model_args: ["--model", "{model}"]
+    effort_args: ["--effort", "{effort}"]
+    effort_values: [low, medium, high, xhigh, max]
+    # effort に非対応のモデルがあれば glob で列挙する
+    effort_unsupported_models: []
+    # 会話は起動時に ID を指定して始め、再開（権限追加後の再起動・完了後の継続実行）はその ID で行う
+    session_id_args: ["--session-id", "{session_id}"]
+    resume_args: ["--resume", "{session_id}"]
+    # 会話の記録（隔離設定ディレクトリの projects/<作業ディレクトリ>/<会話 ID>.jsonl）から、ID の照合とコンテキスト使用率の近似を行う
+    session_log: claude-jsonl
+    # モデル名（glob）→ コンテキスト長。記録にコンテキスト長がないため、使用率の計算に使う（モデルごとの正確な値は要確認）
+    context_windows:
+      "claude-*": 200000
+    nono_extends: []
+    # 設定ディレクトリは実行ごとに隔離する（~/.claude や ~/.claude.json には書き込ませない）。
+    # 複製したファイルは実行の終了時に削除する。macOS の OAuth 認証はキーチェーンを使うため、
+    # サンドボックス内で認証できる設定は要 PoC（API キー方式なら credentials で nono のプロキシを使う）
+    isolated_config:
+      env: [CLAUDE_CONFIG_DIR]
+      copy:
+        - { from: "~/.claude.json", to: ".claude.json" }
+        - { from: "~/.claude/.credentials.json", to: ".credentials.json" }
+      # 実行ごとに新しい worktree を作るので、隔離した設定の中でだけ信頼済みにする（信頼確認の画面で止まらないように）
+      trust_workspace: { format: claude-json, file: ".claude.json" }
+    read_paths: []
+    write_paths: []
+    network_domains:
+      - api.anthropic.com
+    # secrets_proxy: true のワーカーで nono のファントムトークンに置き換える認証情報（API キー方式のとき）
+    credentials: []
+    # Orca ターミナルの環境から引き継ぐ変数（既定の LANG・TERM・HOME などに加えて。例: ANTHROPIC_API_KEY）
+    pass_env: []
+    # 完了報告なしで止まったワーカーの画面末尾がこれに一致したら、エージェント定義（agents/）の次の候補へ切り替える。
+    # 実際の表示は CLI のバージョンで変わるため、要確認（正規表現・大文字小文字を区別しない）
+    unavailable_patterns:
+      - "rate_limit_error"
+      - "usage limit"
+      - "\\b429\\b"
+      - "overloaded_error"
+      - "API Error: 5\\d\\d"
+      - "authentication_error"
+      - "Invalid API key"
+      - "OAuth token (has )?(expired|revoked)"
+      - "Please run /login"
+      - "Credit balance is too low"
+      - "API Error: (Request timed out|Connection error)"
+
+  codex:
+    command: codex
+    # Codex 自身のサンドボックスは nono と二重になるため無効化し、nono に一本化する
+    args: ["--dangerously-bypass-approvals-and-sandbox"]
+    model_args: ["-m", "{model}"]
+    effort_args: ["-c", "model_reasoning_effort=\"{effort}\""]
+    effort_values: [minimal, low, medium, high, xhigh]
+    effort_unsupported_models: []
+    # 会話の ID は起動時に指定できないため、記録（CODEX_HOME/sessions/.../rollout-*-<会話 ID>.jsonl）から読み取って再開する。
+    # コンテキスト使用率は記録の token_count（model_context_window を含む）から求める
+    resume_args: ["resume", "{session_id}"]
+    session_log: codex-rollout
+    nono_extends: []
+    # 設定ディレクトリ（CODEX_HOME）は実行ごとに隔離し、認証情報と設定だけを複製する
+    isolated_config:
+      env: [CODEX_HOME]
+      copy:
+        - { from: "~/.codex/auth.json", to: "auth.json" }
+        - { from: "~/.codex/config.toml", to: "config.toml" }
+      trust_workspace: { format: codex-toml, file: "config.toml" }
+    read_paths: []
+    write_paths: []
+    network_domains:
+      - api.openai.com
+      - chatgpt.com
+    credentials: []
+    pass_env: []
+    unavailable_patterns:
+      - "rate limit"
+      - "usage limit"
+      - "\\b429\\b"
+      - "Too Many Requests"
+      - "stream disconnected"
+      - "\\b401 Unauthorized"
+      - "codex login"
+      - "error sending request"
+
+  opencode:
+    command: opencode
+    args: []
+    model_args: ["--model", "{model}"]
+    # effort 指定に非対応（effort_args なし）
+    resume_args: ["--continue"]
+    nono_extends: []
+    # XDG の設定・データ置き場を隔離する
+    isolated_config:
+      env: [XDG_CONFIG_HOME, XDG_DATA_HOME]
+    read_paths: []
+    write_paths: []
+    network_domains: []
+    credentials: []
+    pass_env: []
+    unavailable_patterns: []

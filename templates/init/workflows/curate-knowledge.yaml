@@ -1,0 +1,47 @@
+---
+id: curate-knowledge
+kind: workflow
+name: 知見キュレーション
+description: knowledge/raw/ の生の学びをキュレーターが整理して knowledge/curated/ に統合し、改善案を knowledge/proposals/ に出す（管理リポジトリ上で実行）
+tags: [knowledge, curate, self-improvement]
+inputs: [note]
+outputs: [proposals, curated_files]
+---
+max_steps: 4
+
+sessions:
+  curator:
+    worker: curator
+
+workspace:
+  project: control             # 管理リポジトリ自身（新しい worktree は作らない）
+
+inputs:
+  note:
+    default: ""
+    description: キュレーターへの追加の指示（任意）
+
+outputs:
+  proposals: "${steps.curate.outputs.proposals}"
+  curated_files: "${steps.curate.outputs.curated_files}"
+
+steps:
+  - id: count
+    type: command
+    # 整理対象の件数を表示する（0 件なら何もしない）
+    cmd: "ls knowledge/raw/*.md 2>/dev/null | wc -l | tr -d ' '"
+    transitions:
+      - when: "stdout == '0'"
+        finish: success
+      - default:
+        next: curate
+
+  - id: curate
+    type: worker
+    session: curator
+    prompt: |
+      knowledge/raw/ の生の学びを整理してください。
+      ${inputs.note}
+    # knowledge/ 以外を変更していないことは、キュレーターの allowed_diff_paths で検査される
+    on_success: { finish: success }
+    on_failure: { finish: failure }

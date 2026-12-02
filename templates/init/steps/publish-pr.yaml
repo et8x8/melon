@@ -1,0 +1,85 @@
+---
+id: publish-pr
+kind: step
+name: push と PR 作成
+description: 承認したコミットが HEAD であることを確かめてからそのコミットを push し、GitHub CLI で PR を作成して URL を返す（既に PR があればその URL を返す）
+tags: [git, github, pr]
+inputs: [commit_sha, title, body, base_branch]
+outputs: [pr_url]
+---
+max_steps: 5
+
+inputs:
+  commit_sha:
+    required: true
+    description: レビュー・承認したコミット（これ以外は push しない）
+  title:
+    required: true
+    description: PR のタイトル
+  body:
+    default: ""
+    description: PR の本文
+  base_branch:
+    default: ""
+    description: PR のマージ先（空ならリポジトリの既定ブランチ）
+
+outputs:
+  pr_url: "${steps.create_pr.stdout}"
+
+# このステップのコマンドはワーカーが書いたコードを実行しないため、サンドボックスの外で実行する。
+# 値は環境変数で渡し、シェルに解釈させない（$${ はテンプレート展開しないシェルの ${ ）
+steps:
+  - id: push
+    type: command
+    env:
+      APPROVED_SHA: "${inputs.commit_sha}"
+    # 承認待ちの間に HEAD が動いていたら、承認していない変更を公開しないよう中止する。
+    # 標準出力には push した宛先ブランチ名だけを出し、後続ステップへ渡す
+    cmd: |
+      head=$(git rev-parse HEAD) && branch=$(git symbolic-ref --short HEAD) || exit 1
+      if [ "$head" != "$APPROVED_SHA" ]; then
+        echo "HEAD ($head) が承認したコミット ($APPROVED_SHA) と異なるため push しません" >&2
+        exit 1
+      fi
+      git push -q origin "$APPROVED_SHA:refs/heads/$branch" >&2 || exit 1
+      echo "$branch"
+
+  - id: create_pr
+    type: command
+    env:
+      BRANCH: "${steps.push.stdout}"
+      APPROVED_SHA: "${inputs.commit_sha}"
+      PR_TITLE: "${inputs.title}"
+      PR_BODY: "${inputs.body}"
+      PR_BASE: "${inputs.base_branch}"
+    # push 済みのブランチの先端が承認したコミットであることを確かめる。
+    # 中断後の再開で二重に作らないよう、同じブランチの PR があればその URL を返す
+    cmd: |
+      remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+      if [ "$remote" != "$APPROVED_SHA" ]; then
+        echo "リモートの $BRANCH の先端 ($remote) が承認したコミット ($APPROVED_SHA) と異なるため PR を作りません" >&2
+        exit 1
+      fi
+      # マージ先は作成・再利用の判定の前に一度だけ決め、作成時も明示する（空ならリポジトリの既定ブランチ）
+      base=$PR_BASE
+      [ -n "$base" ] || base=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name) || exit 1
+      [ -n "$base" ] || { echo "PR のマージ先を決められません" >&2; exit 1; }
+      # 既存の PR は、マージ先と先端のコミットが一致するときだけ再利用する
+      if existing=$(gh pr view "$BRANCH" --json url,baseRefName,headRefOid --jq '[.url, .baseRefName, .headRefOid] | @tsv' 2>/dev/null) && [ -n "$existing" ]; then
+        url=$(printf '%s' "$existing" | cut -f1)
+        cur=$(printf '%s' "$existing" | cut -f2)
+        oid=$(printf '%s' "$existing" | cut -f3)
+        if [ "$cur" = "$base" ] && [ "$oid" = "$APPROVED_SHA" ]; then echo "$url"; exit 0; fi
+        echo "ブランチ $BRANCH の既存の PR（$url、マージ先 $cur、先端 $oid）が指定と一致しないため、PR を作りません" >&2
+        exit 1
+      fi
+      url=$(gh pr create --head "$BRANCH" --base "$base" --title "$PR_TITLE" --body "$PR_BODY") || exit 1
+      # 作成した PR のマージ先と先端が、確かめたものと一致することを作成後にも確かめる（確認と作成の間のブランチ更新に備える）
+      got=$(gh pr view "$url" --json baseRefName,headRefOid --jq '[.baseRefName, .headRefOid] | @tsv') || exit 1
+      if [ "$got" != "$(printf '%s\t%s' "$base" "$APPROVED_SHA")" ]; then
+        echo "作成した PR（$url）のマージ先と先端（$got）が、承認したコミットと一致しません。PR を確認してください" >&2
+        exit 1
+      fi
+      echo "$url"
+    on_success: { finish: success }
+    on_failure: { finish: failure }

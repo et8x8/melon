@@ -1,0 +1,20 @@
+---
+id: coder
+kind: agent
+name: 実装用エージェント
+description: コードの実装・修正向けの候補リスト（Claude を優先し、レートリミット・障害・起動失敗のときは Codex へ切り替える）
+tags: [coding, implement]
+---
+# 定義順に試し、利用できない候補（レートリミット・API 障害・認証切れ・起動失敗）は飛ばして次の候補で起動する。
+# CLI 自体の通信先（api.anthropic.com など）は config.yaml の clis.<cli>.network_domains で自動的に許可される。
+candidates:
+  - cli: claude
+    model: claude-sonnet-5-5
+    effort: medium
+    prompts:
+      - prompts/claude-style.md     # この候補で起動したときだけ、ワーカーの prompts の末尾に連結する
+  - cli: codex
+    # model は未指定（Codex CLI の既定モデルを使う）
+    effort: medium
+    prompts:
+      - prompts/codex-style.md

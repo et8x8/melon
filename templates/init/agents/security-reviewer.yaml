@@ -1,0 +1,17 @@
+---
+id: security-reviewer
+kind: agent
+name: セキュリティレビュー用エージェント
+description: セキュリティ観点のコードレビュー・脆弱性検査向けの候補リスト（Codex を優先し、利用できないときは Claude Opus へ切り替える）
+tags: [security, review]
+---
+candidates:
+  - cli: codex
+    effort: high
+    prompts:
+      - prompts/codex-style.md
+  - cli: claude
+    model: claude-opus-5-5
+    effort: high
+    prompts:
+      - prompts/claude-style.md
