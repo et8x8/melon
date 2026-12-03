@@ -1,6 +1,6 @@
 # Docker リモート実行構成（Orca + AI エージェント + DinD）
 
-Orca リモートサーバー（`orca serve`）と複数の AI エージェント CLI（`claude` / `codex` / `agy` / `hermes`）・`rtk`・`nono`・`devbox`（Nix 込み）・`chezmoi`・`gh`・Docker CLI（Buildx / Compose プラグイン）・Go ツールチェーンを収めた **`melon` コンテナ** と、Docker in Docker 用の公式 **`docker:dind` サイドカーコンテナ**（および起動時にボリュームのサブパスと所有権を整えて終了するワンショット初期化サービス **`orca-home-init`**）の Compose 構成（`compose.yaml`）です。
+Orca リモートサーバー（`orca serve`）と複数の AI エージェント CLI（`claude` / `codex` / `agy` / `hermes`）・`rtk`・`nono`・`devbox`（Nix 込み）・`chezmoi`・`gh`・Docker CLI（Buildx / Compose プラグイン）・Go ツールチェーンを収めた **`melon` コンテナ** と、Docker in Docker 用の公式 **`docker:dind` サイドカーコンテナ**（および起動時にボリュームのサブパスと所有権を整えて終了するワンショット初期化サービス **`melon-home-init`**）の Compose 構成（`compose.yaml`）です。
 
 ローカルの Orca デスクトップ／モバイルクライアントからこの環境へペアリング接続し、コンテナ内から `docker` 操作を実行できます。
 
@@ -46,18 +46,18 @@ Orca リモートサーバー（`orca serve`）と複数の AI エージェン�
 
 * **コンテナ境界によるホスト保護**: `melon` 内で `orca orchestration`（ローカル Unix ソケット）を連携させつつ、ホスト OS のファイル・認証情報からはコンテナ境界で隔離します。
 * **実行バイナリの改ざん防止と UID/GID マッピング（`PUID` / `PGID`）**: `nono`・`rtk`・各 CLI・`/opt/Orca`・`/opt/agents`・`/opt/hermes`・`/usr/libexec/docker` はすべて `root:root` 所有・グループ／その他書き込み不可（`go-w`）でコンテナイメージ層に配置し、ビルドの最終層で条件違反があれば失敗するよう自動検査しています。イメージの `ENV PATH` もシステムおよびイメージ層を先頭、利用者書き込み可能領域（Nix・`/home/melon/.local/bin`）を末尾に配置しています。ホスト側のディレクトリをコンテナへマウントした際の UID/GID 不一致を防ぐため、起動時の環境変数 `PUID` / `PGID`（既定: 現在の `melon` ユーザーと同じ `1001` / `1001`、`0` や使用中のシステムアカウント 1000 未満は拒否。一般アカウント 1000 以上と衝突する場合は `ubuntu` 等を削除して割り当て）に応じて、`entrypoint.sh`（bash＋Ubuntu 標準コマンドのみ。Python や Go バイナリには依存しない）が `melon` ユーザーの UID/GID とボリューム内（`/home/melon`・`/nix`・`/var/lib/hermes-install-state`）の所有権を付け替えたうえで（`find -P -xdev`・`chown -h` でシンボリックリンク非追従・マウント境界越え防止、`PUID`/`PGID` を後から変更して作り直した際も既存ボリュームを自動付け替え）、`setpriv` で非 root ユーザー `melon` へ権限降格してから Orca サーバーを起動します（コンテナは長時間稼働が基本であり、追加ランタイム依存を避ける方針を優先して、`restart: unless-stopped` による自動再起動時を含めシェルコマンドによる所有権付け替えに残る理論上の TOCTOU は既知制約として許容します）。`security_opt: no-new-privileges:true` を維持しているため、`setuid` やファイルケーパビリティによる権限昇格（共有ワークスペース経由の昇格を含む）も無効化されます（`sudo` は未導入、`ping` は ICMP datagram socket により動作します）。
-* **`machine-id` の永続化とボリューム排他**: `/etc/machine-id`（および `/var/lib/dbus/machine-id`）は永続ボリューム上の `/home/melon/.config/melon/machine-id` へのシンボリックリンクとし、初回起動時に一度だけ生成します。Orca（`orcad`）のインスタンスロックと資格情報ストアがこの ID に紐づくため、イメージを再ビルドしても ID が変わらず起動失敗や資格情報の分断を防げます。また、起動時に `/home/melon/.config/melon/volume.lock` で `flock` による排他ロックを保持するため、1 つの `orca-home` ボリュームを同時に使える `melon` コンテナは 1 つだけです（2 つ目の `melon` はエラー終了します。なお `dind` サイドカーは `orca-home` のうち `orca/workspaces` サブパスのみを共有します）。
+* **`machine-id` の永続化とボリューム排他**: `/etc/machine-id`（および `/var/lib/dbus/machine-id`）は永続ボリューム上の `/home/melon/.config/melon/machine-id` へのシンボリックリンクとし、初回起動時に一度だけ生成します。Orca（`orcad`）のインスタンスロックと資格情報ストアがこの ID に紐づくため、イメージを再ビルドしても ID が変わらず起動失敗や資格情報の分断を防げます。また、起動時に `/home/melon/.config/melon/volume.lock` で `flock` による排他ロックを保持するため、1 つの `melon-home` ボリュームを同時に使える `melon` コンテナは 1 つだけです（2 つ目の `melon` はエラー終了します。なお `dind` サイドカーは `melon-home` のうち `orca/workspaces` サブパスのみを共有します）。
 * **Docker in Docker（`dind` サイドカー）の設計とセキュリティ前提**:
   * 公式 `docker:${DIND_VERSION:-29.10.1}-dind` を `privileged: true` のサイドカーとして起動し、`melon` は `network_mode: "service:dind"` で `dind` と同一のネットワーク名前空間を共有します（Orca ポート `${ORCA_PORT:-6769}` の公開は `dind` 側へ配置し、Docker デーモンのポート `2376` はホストへ公開しません）。`melon` からは TLS（`DOCKER_HOST=tcp://localhost:2376`、`DOCKER_TLS_VERIFY=1`、`DOCKER_CERT_PATH=/certs/client`）で接続し、クライアント証明書は `dind-certs-client` ボリューム経由で読み取り専用（`:ro`）マウントします。CA 鍵は `dind-certs-ca`・イメージやビルドキャッシュは `dind-data` に永続化します。
   * 同一ネットワーク名前空間を共有しているため、内側コンテナが `-p 127.0.0.1::<port>` 等で公開したポートに、`melon` から `127.0.0.1:<port>`（および `localhost:<port>`）でそのまま到達できます（証明書の SAN が `localhost` / `127.0.0.1` / `::1` のみのローカルサービスも検証が通ります）。
   * `docker run -v` や `docker compose` の bind mount を解決できるよう、次の 2 つのパスを `melon` と `dind` の両方に同じパスでマウントしています：
-    * **ワークスペース**: `orca-home` の `orca/workspaces` サブパス（Orca の既定ワークスペース）を `/home/melon/orca/workspaces` に共有
+    * **ワークスペース**: `melon-home` の `orca/workspaces` サブパス（Orca の既定ワークスペース）を `/home/melon/orca/workspaces` に共有
     * **一時ディレクトリ (`/tmp`)**: `tmpfs` の共有ボリューム `docker-shared-tmp`（`mode=1777`、`nocopy: true`）を両方の `/tmp` に共有（`mktemp -d` で作成した一時ディレクトリをそのまま `-v` で渡せます。`entrypoint.sh` は `Xvfb` 起動前に古い `/tmp/.X99-lock`・`/tmp/.X11-unix/X99` を削除します。なお、`PUID` を変更して作り直す際に旧 UID 所有の Xvfb ロックが共有 `/tmp` に残っていると削除できないため、`PUID` 変更時は一度 `docker compose down` してから起動してください）
   * **既知の制約・セキュリティ前提**:
     * `/certs/client` のクライアント鍵を読める `melon` 内のプロセス（エージェント、および Orca ソケット経由の既知制約によりサンドボックス内ワーカーも間接的に）は特権 `dind` デーモン全体の管理権限を持ち、共有ディレクトリ（`orca/workspaces`・`/tmp`）の改変や Docker ホスト（VM 等）への脱出リスクが内在します（公式 `docker:dind` サイドカー構成における既知の前提として許容）。
     * `/tmp` はディスクではなくメモリ上の `tmpfs` となります（上限は既定でホストメモリの半分）。
     * 内側コンテナが `root` で作成したファイル・ディレクトリは共有ワークスペースや `/tmp` 上で `root` 所有となり、`root` が作ったディレクトリ内のファイルは `melon` から削除できません。必要に応じて `--user "$(id -u):$(id -g)"`（`PUID`/`PGID` と同じ値）を指定して実行してください。
-* **Hermes Agent のランタイムとユーザー設定の分離**: Hermes Agent のランタイム（sealed venv・ツール・フロントエンド一式）は永続ボリューム（`compose.yaml` の `volumes`）へ入れずコンテナイメージ層の `/opt/hermes` に配置するため、イメージ再ビルド時に確実に最新ランタイムへ更新されます。一方、ユーザー設定・認証情報・セッション・メモリ等のユーザーデータ（`HERMES_HOME=/home/melon/.hermes`）は永続ボリューム（`orca-home`）へ保存され、コンテナを破棄・再作成しても保持されます。
+* **Hermes Agent のランタイムとユーザー設定の分離**: Hermes Agent のランタイム（sealed venv・ツール・フロントエンド一式）は永続ボリューム（`compose.yaml` の `volumes`）へ入れずコンテナイメージ層の `/opt/hermes` に配置するため、イメージ再ビルド時に確実に最新ランタイムへ更新されます。一方、ユーザー設定・認証情報・セッション・メモリ等のユーザーデータ（`HERMES_HOME=/home/melon/.hermes`）は永続ボリューム（`melon-home`）へ保存され、コンテナを破棄・再作成しても保持されます。
   * なお、Hermes のツール（`node`・`chromium` 等のバイナリ）はイメージ内の `/opt/hermes/tools` を優先して使います。イメージに無い版のツールに限り、永続ボリューム上の `HERMES_HOME/tools` にあるものも使われます（利用者が `hermes pm install <tool>` で明示的に追加したものを含みます。遅延インストールは `HERMES_DISABLE_LAZY_INSTALLS=1` で無効化しているため自動では追加されません）。
 * **Nix の `sandbox = false` 設定について**: Docker の既定設定では Nix のビルドサンドボックスに必要な Linux user namespace を作成できないため、Nix 公式 wiki（Nix Installation Guide）が最後の手段として案内している `sandbox = false` を `/etc/nix/nix.conf` に設定しています。
 
@@ -69,8 +69,8 @@ Orca リモートサーバー（`orca serve`）と複数の AI エージェン�
 
 `compose.yaml` はトップレベルに **`name: melon`** を設定しており、`container_name` は固定していません。他プロジェクトのリソースと衝突しないよう、既定で次の名前が使われます：
 
-* **コンテナ**: `melon-melon-1`・`melon-dind-1`（起動時のみ一時実行されるワンショット初期化サービス `melon-orca-home-init-1` を含む）
-* **ボリューム**: `melon_orca-home`・`melon_orca-nix`・`melon_dind-data`・`melon_dind-certs-ca`・`melon_dind-certs-client`・`melon_docker-shared-tmp`
+* **コンテナ**: `melon-melon-1`・`melon-dind-1`（起動時のみ一時実行されるワンショット初期化サービス `melon-melon-home-init-1` を含む）
+* **ボリューム**: `melon_melon-home`・`melon_melon-nix`・`melon_dind-data`・`melon_dind-certs-ca`・`melon_dind-certs-client`・`melon_docker-shared-tmp`
 * **ネットワーク**: `melon_default`
 
 `-p <別のプロジェクト名>` と `ORCA_PORT` を指定すれば、通常環境と衝突させずに複数セットを並列起動できます。日常の操作はサービス名と `-u melon` を指定して行ってください（例：`docker compose -f compose.yaml exec -u melon melon bash`、`docker exec` でコンテナ名を直接指定する場合は `melon-melon-1` になります）。

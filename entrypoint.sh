@@ -30,7 +30,7 @@ hold_volume_lock() {
 # PGID, fix ownership on the volumes and drop to `melon`, then come back here as
 # `melon`. Only Ubuntu's own commands run here, by absolute path, with a PATH of
 # system directories only (nothing on the user-writable PATH runs as root).
-# With --init-only (the orca-home-init service) it stops after the ownership
+# With --init-only (the melon-home-init service) it stops after the ownership
 # fix and preparing the shared workspace directory.
 #
 # Paths are checked before use (no symlinks, same mount as /home/melon) and the
@@ -42,7 +42,7 @@ hold_volume_lock() {
 # valid_id <value>: a positive integer other than 0, at most 4294967294
 valid_id() { [[ "$1" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$1" -le 4294967294 ]; }
 
-# same_mount <path>: <path> is on the same mount as /home/melon (the orca-home
+# same_mount <path>: <path> is on the same mount as /home/melon (the melon-home
 # volume), not on a mount of its own such as a bind mount placed below it
 mount_of() { /usr/bin/findmnt -n -o TARGET --target "$1" 2>/dev/null || true; }
 same_mount() {
@@ -164,7 +164,7 @@ root_stage() {
   if ! /usr/bin/flock -n 9; then
     if [ "${init_only}" = 1 ]; then
       # melon is running (the workspace directory exists); nothing to do
-      echo "orca-home-init: the volume is in use by a running melon; nothing to do"
+      echo "melon-home-init: the volume is in use by a running melon; nothing to do"
       exit 0
     fi
     fail "Another container is using the volume mounted at ${AGENT_HOME}; stop it first."

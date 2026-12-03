@@ -1,7 +1,7 @@
 # プロジェクト名（コンテナ・ボリューム・ネットワーク名の接頭辞）。-p で上書きできる
 name: melon
 
-# melon と orca-home-init が使うイメージのビルド設定
+# melon と melon-home-init が使うイメージのビルド設定
 x-melon-build: &melon-build
   context: .
   dockerfile: Dockerfile
@@ -16,10 +16,10 @@ x-melon-build: &melon-build
     HERMES_COMMIT: ${HERMES_COMMIT:-a428f5344f777ccafe389c79d5b09384abef1437}
 
 services:
-  # 一度だけ動いて終わる初期化。orca-home に dind と共有するワークスペース（orca/workspaces）を
+  # 一度だけ動いて終わる初期化。melon-home に dind と共有するワークスペース（orca/workspaces）を
   # PUID / PGID の所有で用意し、所有権を合わせる（dind はこのサブパスをマウントするため、無いと起動できない）。
   # melon が稼働中（ボリュームのロックを持っている）なら、何もせずに成功で終わる
-  orca-home-init:
+  melon-home-init:
     build: *melon-build
     # エントリポイントの root 段階だけを実行して終わる
     command: ["--init-only"]
@@ -27,8 +27,8 @@ services:
       PUID: ${PUID:-}
       PGID: ${PGID:-}
     volumes:
-      - orca-home:/home/melon
-      - orca-nix:/nix
+      - melon-home:/home/melon
+      - melon-nix:/nix
     network_mode: none
     security_opt:
       - no-new-privileges:true
@@ -63,9 +63,9 @@ services:
       DOCKER_CERT_PATH: /certs/client
     volumes:
       # Orca 状態・ペアリング ID・各 CLI 認証情報・ワークスペースを永続化
-      - orca-home:/home/melon
+      - melon-home:/home/melon
       # devbox が取得する Nix ストアを永続化
-      - orca-nix:/nix
+      - melon-nix:/nix
       # dind が生成するクライアント証明書（読み取り専用）
       - dind-certs-client:/certs/client:ro
       # dind と共有する /tmp（mktemp -d で作ったディレクトリを docker run -v にそのまま渡せる）
@@ -85,7 +85,7 @@ services:
   dind:
     image: docker:${DIND_VERSION:-29.10.1}-dind
     depends_on:
-      orca-home-init:
+      melon-home-init:
         condition: service_completed_successfully
     # サーバー証明書の SAN には localhost / 127.0.0.1 / ::1 も入る（melon は localhost で接続する）
     hostname: dind
@@ -102,9 +102,9 @@ services:
       # イメージ・ビルドキャッシュ・コンテナを永続化
       - dind-data:/var/lib/docker
       # docker run -v などの bind mount を melon と同じパスで解決できるよう、
-      # orca-home のうち Orca の既定のワークスペース（orca/workspaces）だけを同じパスで共有する
+      # melon-home のうち Orca の既定のワークスペース（orca/workspaces）だけを同じパスで共有する
       - type: volume
-        source: orca-home
+        source: melon-home
         target: /home/melon/orca/workspaces
         volume:
           subpath: orca/workspaces
@@ -134,8 +134,8 @@ services:
     restart: unless-stopped
 
 volumes:
-  orca-home:
-  orca-nix:
+  melon-home:
+  melon-nix:
   dind-certs-ca:
   dind-certs-client:
   dind-data:
