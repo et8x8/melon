@@ -1,6 +1,6 @@
 # Docker リモート実行構成（Orca + AI エージェント + DinD）
 
-Orca リモートサーバー（`orca serve`）と複数の AI エージェント CLI（`claude` / `codex` / `agy` / `hermes`）・`rtk`・`nono`・`devbox`（Nix 込み）・`chezmoi`・`gh`・Docker CLI（Buildx / Compose プラグイン）・Go ツールチェーンを収めた **`melon` コンテナ** と、Docker in Docker 用の公式 **`docker:dind` サイドカーコンテナ**（および起動時にボリュームのサブパスと所有権を整えて終了するワンショット初期化サービス **`orca-home-init`**）の Compose 構成（`docker/compose.yaml`）です。
+Orca リモートサーバー（`orca serve`）と複数の AI エージェント CLI（`claude` / `codex` / `agy` / `hermes`）・`rtk`・`nono`・`devbox`（Nix 込み）・`chezmoi`・`gh`・Docker CLI（Buildx / Compose プラグイン）・Go ツールチェーンを収めた **`melon` コンテナ** と、Docker in Docker 用の公式 **`docker:dind` サイドカーコンテナ**（および起動時にボリュームのサブパスと所有権を整えて終了するワンショット初期化サービス **`orca-home-init`**）の Compose 構成（`compose.yaml`）です。
 
 ローカルの Orca デスクトップ／モバイルクライアントからこの環境へペアリング接続し、コンテナ内から `docker` 操作を実行できます。
 
@@ -57,7 +57,7 @@ Orca リモートサーバー（`orca serve`）と複数の AI エージェン�
     * `/certs/client` のクライアント鍵を読める `melon` 内のプロセス（エージェント、および Orca ソケット経由の既知制約によりサンドボックス内ワーカーも間接的に）は特権 `dind` デーモン全体の管理権限を持ち、共有ディレクトリ（`orca/workspaces`・`/tmp`）の改変や Docker ホスト（VM 等）への脱出リスクが内在します（公式 `docker:dind` サイドカー構成における既知の前提として許容）。
     * `/tmp` はディスクではなくメモリ上の `tmpfs` となります（上限は既定でホストメモリの半分）。
     * 内側コンテナが `root` で作成したファイル・ディレクトリは共有ワークスペースや `/tmp` 上で `root` 所有となり、`root` が作ったディレクトリ内のファイルは `melon` から削除できません。必要に応じて `--user "$(id -u):$(id -g)"`（`PUID`/`PGID` と同じ値）を指定して実行してください。
-* **Hermes Agent のランタイムとユーザー設定の分離**: Hermes Agent のランタイム（sealed venv・ツール・フロントエンド一式）は永続ボリューム（`docker/compose.yaml` の `volumes`）へ入れずコンテナイメージ層の `/opt/hermes` に配置するため、イメージ再ビルド時に確実に最新ランタイムへ更新されます。一方、ユーザー設定・認証情報・セッション・メモリ等のユーザーデータ（`HERMES_HOME=/home/melon/.hermes`）は永続ボリューム（`orca-home`）へ保存され、コンテナを破棄・再作成しても保持されます。
+* **Hermes Agent のランタイムとユーザー設定の分離**: Hermes Agent のランタイム（sealed venv・ツール・フロントエンド一式）は永続ボリューム（`compose.yaml` の `volumes`）へ入れずコンテナイメージ層の `/opt/hermes` に配置するため、イメージ再ビルド時に確実に最新ランタイムへ更新されます。一方、ユーザー設定・認証情報・セッション・メモリ等のユーザーデータ（`HERMES_HOME=/home/melon/.hermes`）は永続ボリューム（`orca-home`）へ保存され、コンテナを破棄・再作成しても保持されます。
   * なお、Hermes のツール（`node`・`chromium` 等のバイナリ）はイメージ内の `/opt/hermes/tools` を優先して使います。イメージに無い版のツールに限り、永続ボリューム上の `HERMES_HOME/tools` にあるものも使われます（利用者が `hermes pm install <tool>` で明示的に追加したものを含みます。遅延インストールは `HERMES_DISABLE_LAZY_INSTALLS=1` で無効化しているため自動では追加されません）。
 * **Nix の `sandbox = false` 設定について**: Docker の既定設定では Nix のビルドサンドボックスに必要な Linux user namespace を作成できないため、Nix 公式 wiki（Nix Installation Guide）が最後の手段として案内している `sandbox = false` を `/etc/nix/nix.conf` に設定しています。
 
@@ -67,17 +67,17 @@ Orca リモートサーバー（`orca serve`）と複数の AI エージェン�
 
 ### Compose プロジェクト名とリソース名
 
-`docker/compose.yaml` はトップレベルに **`name: melon`** を設定しており、`container_name` は固定していません。他プロジェクトのリソースと衝突しないよう、既定で次の名前が使われます：
+`compose.yaml` はトップレベルに **`name: melon`** を設定しており、`container_name` は固定していません。他プロジェクトのリソースと衝突しないよう、既定で次の名前が使われます：
 
 * **コンテナ**: `melon-melon-1`・`melon-dind-1`（起動時のみ一時実行されるワンショット初期化サービス `melon-orca-home-init-1` を含む）
 * **ボリューム**: `melon_orca-home`・`melon_orca-nix`・`melon_dind-data`・`melon_dind-certs-ca`・`melon_dind-certs-client`・`melon_docker-shared-tmp`
 * **ネットワーク**: `melon_default`
 
-`-p <別のプロジェクト名>` と `ORCA_PORT` を指定すれば、通常環境と衝突させずに複数セットを並列起動できます。日常の操作はサービス名と `-u melon` を指定して行ってください（例：`docker compose -f docker/compose.yaml exec -u melon melon bash`、`docker exec` でコンテナ名を直接指定する場合は `melon-melon-1` になります）。
+`-p <別のプロジェクト名>` と `ORCA_PORT` を指定すれば、通常環境と衝突させずに複数セットを並列起動できます。日常の操作はサービス名と `-u melon` を指定して行ってください（例：`docker compose -f compose.yaml exec -u melon melon bash`、`docker exec` でコンテナ名を直接指定する場合は `melon-melon-1` になります）。
 
 ### 1. ビルドと起動
 
-リポジトリルート、または `docker/` ディレクトリから実行します。
+リポジトリルートから実行します。
 ポートはローカルの Orca デスクトップ（既定 `6768`）と競合しないよう、既定で **`6769`** を使用します（`ORCA_PORT` で変更可能）。
 
 `ORCA_PAIRING_ADDRESS` は接続元の範囲に合わせて指定してください：
@@ -87,7 +87,6 @@ Orca リモートサーバー（`orca serve`）と複数の AI エージェン�
 * **外出先など別ネットワークからも接続**: Tailscale MagicDNS（`<ホスト名>.<tailnet>.ts.net`）または Tailscale IP
 
 ```bash
-cd docker
 ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose up --build -d --wait
 ```
 
@@ -114,15 +113,15 @@ docker compose logs -f
 
 ```bash
 # 1. ホスト Mac の git user.name / user.email をコンテナへコピー
-docker compose -f docker/compose.yaml exec -u melon melon bash -c "
+docker compose -f compose.yaml exec -u melon melon bash -c "
   git config --global user.name \"$(git config --global user.name)\"
   git config --global user.email \"$(git config --global user.email)\"
 "
 
 # 2. ホスト Mac の gh 認証トークンをコンテナへ引き渡す（macOS Keychain から安全に転送）
-gh auth token | docker compose -f docker/compose.yaml exec -T -u melon melon gh auth login --with-token
-docker compose -f docker/compose.yaml exec -u melon melon gh auth setup-git
-docker compose -f docker/compose.yaml exec -u melon melon gh auth status
+gh auth token | docker compose -f compose.yaml exec -T -u melon melon gh auth login --with-token
+docker compose -f compose.yaml exec -u melon melon gh auth setup-git
+docker compose -f compose.yaml exec -u melon melon gh auth status
 ```
 
 ※ 権限を特定リポジトリだけに絞りたい場合は、`gh auth token` の代わりに GitHub の Fine-Grained PAT を `gh auth login --with-token` へ渡してください。
@@ -132,7 +131,7 @@ docker compose -f docker/compose.yaml exec -u melon melon gh auth status
 コンテナ内へ非 root ユーザー `melon` でシェルに入り、利用する AI エージェント CLI の認証を行います（エントリポイントが UID/GID 調整のため初期ユーザー `root` で起動するため、`docker compose exec` 時は `-u melon` を指定してください）。
 
 ```bash
-docker compose -f docker/compose.yaml exec -u melon melon bash
+docker compose -f compose.yaml exec -u melon melon bash
 ```
 
 コンテナ内で以下を実行します：
@@ -171,7 +170,7 @@ Docker の既定 seccomp プロファイルやホストカーネルの設定に�
 
 ## カスタマイズ（ビルド引数・Compose 変数）
 
-バージョンを固定・更新したい場合は `docker/compose.yaml` またはビルド引数／環境変数で指定できます。
+バージョンを固定・更新したい場合は `compose.yaml` またはビルド引数／環境変数で指定できます。
 
 | 引数・変数 | 既定値 | 用途 |
 |---|---|---|

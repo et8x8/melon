@@ -3,8 +3,8 @@ name: melon
 
 # melon と orca-home-init が使うイメージのビルド設定
 x-melon-build: &melon-build
-  context: ..
-  dockerfile: docker/Dockerfile
+  context: .
+  dockerfile: Dockerfile
   args:
     ORCA_VERSION: ${ORCA_VERSION:-v1.4.279}
     CODEX_VERSION: ${CODEX_VERSION:-latest}

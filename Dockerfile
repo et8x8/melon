@@ -480,7 +480,7 @@ RUN set -eux; \
 # ------------------------------------------------------------------------------
 # Entrypoint (changes with this repository, so last)
 # ------------------------------------------------------------------------------
-COPY --chown=root:root docker/entrypoint.sh /usr/local/bin/melon-entrypoint.sh
+COPY --chown=root:root entrypoint.sh /usr/local/bin/melon-entrypoint.sh
 # The image-layer tools must stay root:root and not group/other-writable
 # (tamper resistance); fail the build if an installer left anything else.
 # /usr/local/share/fonts is Ubuntu's own root:staff 2775 directory (base-files).
