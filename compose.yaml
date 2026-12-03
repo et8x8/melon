@@ -20,6 +20,7 @@ services:
   # PUID / PGID の所有で用意し、所有権を合わせる（dind はこのサブパスをマウントするため、無いと起動できない）。
   # melon が稼働中（ボリュームのロックを持っている）なら、何もせずに成功で終わる
   melon-home-init:
+    image: ghcr.io/et8x8/melon:latest
     build: *melon-build
     # エントリポイントの root 段階だけを実行して終わる
     command: ["--init-only"]
@@ -35,6 +36,7 @@ services:
     restart: "no"
 
   melon:
+    image: ghcr.io/et8x8/melon:latest
     build: *melon-build
     init: true
     shm_size: "1gb"
