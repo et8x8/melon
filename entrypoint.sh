@@ -8,13 +8,13 @@ LOCK_FILE="${CONFIG_DIR}/volume.lock"
 
 fail() { echo "entrypoint: $*" >&2; exit 1; }
 
-# The volume lock is held on file descriptor 9 for the container's lifetime.
-# Containers sharing this volume share the machine id, and orcad cannot see
-# processes in another container's PID namespace, so its own instance lock
-# could take over a live holder. The descriptor survives `setpriv` and the
-# final `exec` into Orca.
+# コンテナの生存期間中、ファイルディスクリプタ 9 でボリュームロックを保持する。
+# このボリュームを共有するコンテナ同士は machine-id を共有しており、orcad は別コンテナの
+# PID 名前空間内のプロセスを見られないため、orcad 自身のインスタンスロックでは稼働中の
+# ホルダーを乗っ取ってしまう可能性がある。このディスクリプタは `setpriv` および
+# Orca への最終的な `exec` をまたいで維持される。
 hold_volume_lock() {
-  # Already held on fd 9 (taken in the root stage before re-executing as melon)
+  # fd 9 で既に保持済み（melon として再実行する前に root ステージで取得済み）
   if [ "$(readlink /proc/self/fd/9 2>/dev/null || true)" = "${LOCK_FILE}" ] && flock -n 9; then
     return 0
   fi
@@ -26,24 +26,24 @@ hold_volume_lock() {
 }
 
 # ------------------------------------------------------------------------------
-# Root stage (the image starts the entrypoint as root): map `melon` to PUID /
-# PGID, fix ownership on the volumes and drop to `melon`, then come back here as
-# `melon`. Only Ubuntu's own commands run here, by absolute path, with a PATH of
-# system directories only (nothing on the user-writable PATH runs as root).
-# With --init-only (the melon-home-init service) it stops after the ownership
-# fix and preparing the shared workspace directory.
+# root ステージ（イメージは root で entrypoint を起動する）: `melon` を PUID / PGID に
+# 対応付け、ボリュームの所有権を修正してから `melon` に権限を落とし、再びこのスクリプトを
+# `melon` として実行する。ここではシステムディレクトリのみの PATH を設定し、Ubuntu 標準の
+# コマンドだけを絶対パスで実行する（ユーザー書き込み可能な PATH 上のものは root で実行しない）。
+# --init-only（melon-home-init サービス）が指定された場合は、所有権の修正と共有ワークスペース
+# ディレクトリの準備を終えた時点で終了する。
 #
-# Paths are checked before use (no symlinks, same mount as /home/melon) and the
-# ownership fix never follows symlinks or crosses into other mounts. A check and
-# the following chown are separate commands, so a theoretical race between them
-# remains; this is an accepted, documented limitation (basic-design §6.6).
+# 各パスは使用前に検証し（シンボリックリンクでないこと、/home/melon と同じマウント上である
+# こと）、所有権の修正ではシンボリックリンクをたどらず、他のマウントにも越境しない。検証と
+# 後続の chown は別コマンドであるため、その間に理論上の競合状態が残るが、これは受容・文書化
+# された制限事項である（basic-design §6.6）。
 # ------------------------------------------------------------------------------
 
-# valid_id <value>: a positive integer other than 0, at most 4294967294
+# valid_id <value>: 0 を除く正の整数（最大 4294967294）
 valid_id() { [[ "$1" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$1" -le 4294967294 ]; }
 
-# same_mount <path>: <path> is on the same mount as /home/melon (the melon-home
-# volume), not on a mount of its own such as a bind mount placed below it
+# same_mount <path>: <path> が /home/melon（melon-home ボリューム）と同じマウント上にあること
+# （配下に配置されたバインドマウントなど別マウント上ではないこと）
 mount_of() { /usr/bin/findmnt -n -o TARGET --target "$1" 2>/dev/null || true; }
 same_mount() {
   local m
@@ -51,8 +51,8 @@ same_mount() {
   [ -n "${m}" ] && [ "${m}" = "$(mount_of "${AGENT_HOME}")" ]
 }
 
-# safe_dir <path> <uid> <gid>: use <path> as a directory under /home/melon:
-# refuse a symlink or a separate mount; create it owned by <uid>:<gid> if missing.
+# safe_dir <path> <uid> <gid>: <path> を /home/melon 配下のディレクトリとして使用する。
+# シンボリックリンクや別マウントは拒否し、存在しない場合は所有者 <uid>:<gid> で作成する。
 safe_dir() {
   [ -L "$1" ] && fail "refusing to use $1: it is a symlink"
   if [ ! -e "$1" ]; then
@@ -62,9 +62,9 @@ safe_dir() {
   same_mount "$1" || fail "refusing to use $1: it is not on the volume mounted at ${AGENT_HOME}"
 }
 
-# free_ids <uid> <gid> <cur_uid> <cur_gid>: take the ids from other accounts.
-# Regular login accounts (id >= 1000, e.g. Ubuntu's `ubuntu`) are removed; a
-# system account or group blocks the mapping.
+# free_ids <uid> <gid> <cur_uid> <cur_gid>: 他のアカウントから対象 ID を解放する。
+# 一般ログインアカウント（ID >= 1000、例: Ubuntu の `ubuntu`）は削除し、
+# システムアカウントやシステムグループの場合はマッピングを拒否する。
 free_ids() {
   local uid="$1" gid="$2" cur_uid="$3" cur_gid="$4" name acct acct_uid
   if [ "${uid}" != "${cur_uid}" ]; then
@@ -91,18 +91,17 @@ free_ids() {
   fi
 }
 
-# reown_tree <dir> <cur_uid> <cur_gid> <uid> <gid>: give entries in <dir> owned
-# by an old id to <uid>:<gid>. The old ids are the container's previous `melon`
-# ids and the owner of <dir> itself (left by an earlier PUID / PGID or an
-# interrupted run); root (0) is never an old id. Symlinks are not followed
-# (find -P, chown -h / chgrp -h), other filesystems are skipped (-xdev) and
-# mount points below <dir> are pruned. <dir> itself changes last, so an
-# interrupted run keeps its old owner and the next start resumes the fix.
+# reown_tree <dir> <cur_uid> <cur_gid> <uid> <gid>: <dir> 内で旧 ID が所有するエントリの
+# 所有権を <uid>:<gid> に変更する。旧 ID はコンテナの以前の `melon` の ID および <dir> 自体の
+# 所有者（過去の PUID / PGID や中断された実行で残ったもの）とし、root（0）は対象にしない。
+# シンボリックリンクはたどらず（find -P、chown -h / chgrp -h）、他ファイルシステムは除外し
+# （-xdev）、<dir> 配下のマウントポイントは探索から除外する。<dir> 自体は最後に変更するため、
+# 途中で中断しても旧所有者が残り、次回起動時に修正を再開できる。
 reown_tree() {
   local dir="$1" cur_uid="$2" cur_gid="$3" uid="$4" gid="$5" mounts raw mp id
   [ -d "${dir}" ] && [ ! -L "${dir}" ] || return 0
-  # findmnt --raw escapes unsafe characters (space, backslash, ...) as \xHH;
-  # decode them to get the real path.
+  # findmnt --raw は安全でない文字（空白やバックスラッシュ等）を \xHH 形式でエスケープするため、
+  # デコードして実際のパスを取得する。
   mounts="$(/usr/bin/findmnt -rn -o TARGET)" || fail "refusing to change ownership: cannot list mount points"
   local prune=()
   while IFS= read -r raw; do
@@ -153,7 +152,7 @@ root_stage() {
   valid_id "${uid}" || fail "PUID must be a positive integer other than 0 (got '${uid}')"
   valid_id "${gid}" || fail "PGID must be a positive integer other than 0 (got '${gid}')"
 
-  # Take the volume lock before touching ownership
+  # 所有権を変更する前にボリュームロックを取得する
   [ -n "$(mount_of "${AGENT_HOME}")" ] || fail "cannot determine the mount of ${AGENT_HOME}"
   safe_dir "${AGENT_HOME}/.config" "${cur_uid}" "${cur_gid}"
   safe_dir "${CONFIG_DIR}" "${cur_uid}" "${cur_gid}"
@@ -163,7 +162,7 @@ root_stage() {
   same_mount "${LOCK_FILE}" || fail "refusing to use ${LOCK_FILE}: it is not on the volume mounted at ${AGENT_HOME}"
   if ! /usr/bin/flock -n 9; then
     if [ "${init_only}" = 1 ]; then
-      # melon is running (the workspace directory exists); nothing to do
+      # melon が稼働中（ワークスペースディレクトリは作成済み）のため何もしない
       echo "melon-home-init: the volume is in use by a running melon; nothing to do"
       exit 0
     fi
@@ -173,9 +172,8 @@ root_stage() {
 
   free_ids "${uid}" "${gid}" "${cur_uid}" "${cur_gid}"
   if [ "${uid}" != "${cur_uid}" ] || [ "${gid}" != "${cur_gid}" ]; then
-    # Rewrite only the passwd entry (groupmod has already updated its group
-    # field): `usermod -u` would also chown the home directory and cross into
-    # mounts below it.
+    # passwd エントリのみを書き換える（グループ欄は groupmod で更新済み）。
+    # `usermod -u` を使うとホームディレクトリも chown され、配下のマウントにも越境してしまう。
     /usr/bin/sed -i -E "s/^${AGENT}:x:[0-9]+:[0-9]+:/${AGENT}:x:${uid}:${gid}:/" /etc/passwd
     [ "$(/usr/bin/id -u "${AGENT}"):$(/usr/bin/id -g "${AGENT}")" = "${uid}:${gid}" ] \
       || fail "could not map ${AGENT} to ${uid}:${gid}"
@@ -185,13 +183,13 @@ root_stage() {
   done
   /usr/bin/chown -h "${uid}:${gid}" "${LOCK_FILE}"
 
-  # Orca's default workspace directory, shared with the dind sidecar (dind
-  # mounts this subpath of the volume, so it must exist before dind starts)
+  # dind サイドカーと共有する Orca のデフォルトワークスペースディレクトリ
+  # （dind はボリュームのこのサブパスをマウントするため、dind 起動前に存在している必要がある）
   safe_dir "${AGENT_HOME}/orca" "${uid}" "${gid}"
   safe_dir "${AGENT_HOME}/orca/workspaces" "${uid}" "${gid}"
   [ "${init_only}" = 0 ] || exit 0
 
-  # Drop to melon and run this script again as melon (the lock on fd 9 is kept)
+  # melon に権限を落としてこのスクリプトを melon として再実行する（fd 9 のロックは維持される）
   exec /usr/bin/setpriv --reuid="${AGENT}" --regid="${AGENT}" --init-groups --inh-caps=-all \
     /usr/bin/env PATH="${user_path}" HOME="${AGENT_HOME}" USER="${AGENT}" LOGNAME="${AGENT}" SHELL=/bin/bash \
     "$0" "$@"
@@ -203,7 +201,7 @@ fi
 [ "${1:-}" != --init-only ] || fail "--init-only needs the container to start as root"
 
 # ------------------------------------------------------------------------------
-# melon stage
+# melon ステージ
 # ------------------------------------------------------------------------------
 if [ -n "${PUID:-}${PGID:-}" ] && [ "$(/usr/bin/id -u):$(/usr/bin/id -g)" != "${PUID:-$(/usr/bin/id -u)}:${PGID:-$(/usr/bin/id -g)}" ]; then
   fail "PUID / PGID need the container to start as root (do not override the user)"
@@ -216,9 +214,9 @@ MACHINE_ID_FILE="${CONFIG_DIR}/machine-id"
 mkdir -p "${CONFIG_DIR}"
 hold_volume_lock
 
-# Create the machine id once per volume (/etc/machine-id links here). Orca keys
-# its instance lock and credential storage to it, so it must not change across
-# image rebuilds. Format: 32 lowercase hex digits, not all zero (machine-id(5)).
+# ボリュームごとに 1 度だけ machine-id を生成する（/etc/machine-id はここへのリンク）。
+# Orca はインスタンスロックと認証情報ストレージのキーにこれを使うため、イメージ再ビルドを
+# またいで変化してはならない。形式は小文字の 16 進 32 桁で全ゼロ不可（machine-id(5)）。
 machine_id="$(cat "${MACHINE_ID_FILE}" 2>/dev/null || true)"
 if ! [[ "${machine_id}" =~ ^[0-9a-f]{32}$ ]] || [[ "${machine_id}" =~ ^0+$ ]]; then
   tr -d '-' < /proc/sys/kernel/random/uuid > "${MACHINE_ID_FILE}"
@@ -226,8 +224,8 @@ if ! [[ "${machine_id}" =~ ^[0-9a-f]{32}$ ]] || [[ "${machine_id}" =~ ^0+$ ]]; t
 fi
 unset machine_id
 
-# Persist a unique ORCA_INSTANCE_ID per container volume so pairing survives restarts
-# without colliding across containers built from the same image.
+# コンテナボリュームごとに一意な ORCA_INSTANCE_ID を永続化する。
+# これにより同一イメージから作成したコンテナ間で衝突せず、再起動後もペアリングを維持できる。
 if [ -z "${ORCA_INSTANCE_ID:-}" ]; then
   if [ -s "${INSTANCE_ID_FILE}" ]; then
     ORCA_INSTANCE_ID="$(cat "${INSTANCE_ID_FILE}")"
@@ -237,25 +235,23 @@ if [ -z "${ORCA_INSTANCE_ID:-}" ]; then
   fi
   export ORCA_INSTANCE_ID
 fi
-# Prepare HERMES_HOME (Hermes Agent user data on the /home/melon volume).
-# The runtime is the read-only /opt/hermes in the image layer; this is the
-# subset of the official image's boot hook (docker/stage2-hook.sh) that applies
-# to a non-root, non-s6 container: seed directories and first-boot config,
-# migrate the config schema and sync bundled skills. Failures are logged and
-# do not stop Orca.
+# HERMES_HOME（/home/melon ボリューム上の Hermes Agent ユーザーデータ）を準備する。
+# ランタイムはイメージ層にある読み取り専用の /opt/hermes を使用する。ここでは公式イメージの
+# 起動フック（docker/stage2-hook.sh）のうち、非 root・非 s6 コンテナに該当する部分のみを行う
+# （ディレクトリの作成、初回起動時の設定シード、設定スキーマのマイグレーション、同梱スキルの同期）。
+# 失敗してもログ出力にとどめ、Orca の起動は止めない。
 #
-# Runtime stays in the image: HERMES_INSTALL_STATE_DIR (image ENV) makes every
-# Hermes process select the sealed environment shipped in /opt/hermes and
-# refuse dependency changes, and HERMES_DISABLE_LAZY_INSTALLS=1 stops on-demand
-# installs. The official boot-time dependency refresh (which rebuilds
-# environments on the data volume) is not run. Existing volume data is left
-# as is.
+# ランタイムはイメージ側に保持する。HERMES_INSTALL_STATE_DIR（イメージ ENV）により、すべての
+# Hermes プロセスは /opt/hermes に同梱された固定環境を選択して依存関係の変更を拒否し、
+# HERMES_DISABLE_LAZY_INSTALLS=1 によりオンデマンドインストールを無効化する。
+# 公式の起動時依存関係リフレッシュ（データボリューム上に環境を再構築する処理）は実行しない。
+# ボリューム上の既存データはそのまま維持する。
 #
-# Python runs from /opt/hermes with -I (isolated mode) so that nothing on the
-# writable volume (the working directory, PYTHONPATH, user site-packages) can
-# shadow the image's modules.
+# Python は /opt/hermes から -I（分離モード）で実行し、書き込み可能なボリューム上のもの
+# （カレントディレクトリ、PYTHONPATH、ユーザー site-packages）がイメージ内のモジュールを
+# 覆い隠さないようにする。
 hermes_refuse_symlink() {
-  # Refuse to write through a symlink anywhere between HERMES_HOME and the target
+  # HERMES_HOME から対象パスまでの経路上にシンボリックリンクがある場合は書き込みを拒否する
   local path="$1"
   while [ -n "${path}" ] && [ "${path}" != "/" ]; do
     if [ -L "${path}" ]; then
@@ -269,7 +265,7 @@ hermes_refuse_symlink() {
 }
 
 hermes_seed() {
-  # hermes_seed <dest in HERMES_HOME> <source in /opt/hermes> [mode]
+  # hermes_seed <HERMES_HOME 内の配置先> </opt/hermes 内のコピー元> [パーミッション]
   local dest="${HERMES_HOME}/$1" src="/opt/hermes/$2" mode="${3:-}"
   hermes_refuse_symlink "${dest}" && return 0
   if [ ! -e "${dest}" ] && [ -f "${src}" ]; then
@@ -301,8 +297,8 @@ prepare_hermes_home() {
     hermes_refuse_symlink "${HERMES_HOME}/${d}" || mkdir -p "${HERMES_HOME}/${d}"
   done
 
-  # First-boot config seeding (never overwrites existing files). Secrets files
-  # are kept owner-only, including ones that already exist.
+  # 初回起動時の設定シード（既存ファイルは上書きしない）。秘密情報ファイルは
+  # 既存のものを含め所有者のみ読み書き可能に保つ。
   hermes_seed .env .env.example 600
   hermes_seed config.yaml cli-config.yaml.example
   hermes_seed SOUL.md docker/SOUL.md
@@ -310,14 +306,14 @@ prepare_hermes_home() {
     chmod 600 "${HERMES_HOME}/auth.json"
   fi
 
-  # The install-method stamp lives in /opt/hermes; drop a stale data-dir copy
+  # install-method のスタンプは /opt/hermes 側にあるため、データディレクトリに残った古いコピーを削除する
   if [ -f "${HERMES_HOME}/.install_method" ] && [ "$(tr -d '[:space:]' < "${HERMES_HOME}/.install_method")" = "docker" ]; then
     rm -f "${HERMES_HOME}/.install_method"
   fi
 
-  # Config schema migration after an image upgrade (skipped for remote config).
-  # It reads and rewrites config.yaml and .env and writes backups/config, so it
-  # is skipped when any of those paths goes through a symlink.
+  # イメージ更新後の設定スキーママイグレーション（リモート設定の場合はスキップ）。
+  # config.yaml と .env を読み書きし、backups/config に書き込むため、
+  # これらのいずれかがシンボリックリンクを経由する場合はスキップする。
   local p migrate=1
   for p in config.yaml .env auth.json backups backups/config; do
     if hermes_refuse_symlink "${HERMES_HOME}/${p}"; then
@@ -340,14 +336,13 @@ print(selected_config_backend_name(Path(sys.argv[1])))
       || echo "[hermes] Warning: docker_config_migrate.py failed; continuing" >&2
   fi
 
-  # Sync bundled skills into HERMES_HOME/skills. It copies into and updates the
-  # existing tree, so it is skipped when the destination or anything under it
-  # is a symlink.
+  # 同梱スキルを HERMES_HOME/skills に同期する。既存ツリーへのコピーと更新を行うため、
+  # 同期先またはその配下にシンボリックリンクがある場合はスキップする。
   local skills_link="" skills_checked=1
   if hermes_refuse_symlink "${HERMES_HOME}/skills"; then
     skills_link="${HERMES_HOME}/skills"
   elif [ -d "${HERMES_HOME}/skills" ]; then
-    # Sync only when the check itself succeeded and found no symlink
+    # 検査自体が成功し、かつシンボリックリンクが見つからなかった場合のみ同期する
     skills_link="$(find "${HERMES_HOME}/skills" -type l -print -quit)" || skills_checked=0
   fi
   if [ "${skills_checked}" != 1 ]; then
@@ -361,9 +356,8 @@ print(selected_config_backend_name(Path(sys.argv[1])))
 }
 ( prepare_hermes_home ) || echo "[hermes] Warning: HERMES_HOME preparation failed; continuing" >&2
 
-# Start virtual X framebuffer for headless Electron (Orca). /tmp is shared with
-# the dind sidecar and outlives this container, so a lock left by an earlier
-# run would stop Xvfb from starting.
+# ヘッドレス Electron（Orca）用の仮想 X フレームバッファを起動する。/tmp は dind サイドカーと
+# 共有されており本コンテナより長く存続するため、前回実行時のロックが残っていると Xvfb の起動が妨げられる。
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
 Xvfb :99 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 &
 export DISPLAY=:99
@@ -374,8 +368,8 @@ PAIRING_ADDRESS="${ORCA_PAIRING_ADDRESS:-127.0.0.1}"
 
 echo "Starting Orca remote server (port=${PORT}, bind=${BIND}, pairing-address=${PAIRING_ADDRESS}, instance=${ORCA_INSTANCE_ID})"
 
-# Official Linux form: `orca-ide serve` (/usr/bin/orca-ide from the .deb).
-# The Electron sandbox is disabled through ELECTRON_DISABLE_SANDBOX=1 (image ENV).
+# Linux 向けの公式起動形式: `orca-ide serve`（.deb 由来の /usr/bin/orca-ide）。
+# Electron サンドボックスは ELECTRON_DISABLE_SANDBOX=1（イメージ ENV）で無効化している。
 exec /usr/bin/orca-ide serve \
   --port "${PORT}" \
   --bind "${BIND}" \

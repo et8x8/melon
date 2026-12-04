@@ -5,15 +5,6 @@ name: melon
 x-melon-build: &melon-build
   context: .
   dockerfile: Dockerfile
-  args:
-    ORCA_VERSION: ${ORCA_VERSION:-v1.4.279}
-    CODEX_VERSION: ${CODEX_VERSION:-latest}
-    CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
-    # rtk のリリースタグ（例: v1.3.0）。latest は最新リリース
-    RTK_VERSION: ${RTK_VERSION:-latest}
-    # Hermes Agent のリリースタグと、そのコミット（取得したソースの照合に使う。タグを変えるときは両方を更新する）
-    HERMES_VERSION: ${HERMES_VERSION:-v0.23.5}
-    HERMES_COMMIT: ${HERMES_COMMIT:-a428f5344f777ccafe389c79d5b09384abef1437}
 
 services:
   # 一度だけ動いて終わる初期化。melon-home に dind と共有するワークスペース（orca/workspaces）を

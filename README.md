@@ -169,9 +169,11 @@ Docker の既定 seccomp プロファイルやホストカーネルの設定に�
 
 ---
 
-## カスタマイズ（ビルド引数・Compose 変数）
+## イメージに組み込むソフトウェアの更新
 
-バージョンを固定・更新したい場合は `compose.yaml` またはビルド引数／環境変数で指定できます。
+イメージに組み込むソフトウェアのバージョンを更新するときは、`Dockerfile` で対象ソフトウェアのバージョン指定とインストール手順を一緒に確認・更新します。Hermes Agent のリリースタグを変えるときは、取得したソースの照合に使う `HERMES_COMMIT` も更新します。
+
+Codex、Claude Code、RTK は `Dockerfile` で `latest` を指定しています。これらのインストール処理が再実行されるビルドでは、同じ `Dockerfile` でも取得するバージョンが変わることがあります。
 
 | 引数・変数 | 既定値 | 用途 |
 |---|---|---|
@@ -182,6 +184,11 @@ Docker の既定 seccomp プロファイルやホストカーネルの設定に�
 | `HERMES_VERSION` | `v0.23.5` | 取得する `NousResearch/hermes-agent` のタグ（変更時は `HERMES_COMMIT` も同時に更新） |
 | `HERMES_COMMIT` | `a428f5344f777ccafe389c79d5b09384abef1437` | `HERMES_VERSION` のソース照合に使うコミット SHA |
 | `GO_VERSION` | `1.27.4` | 同梱する Go ツールチェーンのバージョン（パッチ番号まで指定） |
+| `SQLITE_AUTOCONF_VERSION` / `SQLITE_SHA256` | Hermes 公式 Dockerfile の固定値 | Hermes 用の SQLite ビルド指定（通常は変更不要） |
+
+## Compose 変数
+
+| 変数 | 既定値 | 用途 |
+|---|---|---|
 | `DIND_VERSION` | `29.10.1` | `dind` サイドカーに使う公式 `docker:<version>-dind` イメージのバージョン（Compose 変数） |
 | `PUID` / `PGID` | 未指定時は `melon` の既定値（`1001` / `1001`） | ホスト側マウントディレクトリに合わせて起動時に `melon` ユーザーの UID/GID をマッピングする環境変数（例：`PUID=$(id -u) PGID=$(id -g)`、`0` は指定不可） |
-| `SQLITE_AUTOCONF_VERSION` / `SQLITE_SHA256` | Hermes 公式 Dockerfile の固定値 | Hermes 用の SQLite ビルド指定（通常は変更不要） |

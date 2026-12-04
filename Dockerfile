@@ -1,23 +1,23 @@
 # syntax=docker/dockerfile:1.7
 
 # ==============================================================================
-# Orca Remote Server
+# Orca リモートサーバー
 #
-# Each tool is installed directly in the runtime image with its official install procedure (or the
-# procedure of the project's official container image build).
+# 各ツールは公式インストール手順（またはプロジェクト公式コンテナイメージのビルド手順）に
+# 従い、ランタイムイメージへ直接インストールする。
 #
-#   - runtime        : ubuntu:24.04 (Orca, CLIs, Go toolchain, AI agents, Nix)
+#   - runtime        : ubuntu:24.04（Orca、各種 CLI、Go ツールチェーン、AI エージェント、Nix）
 #
-# Layer order: heavy, rarely changing steps first (apt, SQLite, Nix, system
-# tools), frequently updated steps last (AI agent CLIs, then the
-# entrypoint) so that rebuilds reuse as much of the cache as possible.
+# レイヤー順序: 重く変更頻度の低い手順（apt、SQLite、Nix、システムツール）を先に、
+# 更新頻度の高い手順（AI エージェント CLI、最後に entrypoint）を後に配置し、
+# 再ビルド時にキャッシュを最大限再利用できるようにする。
 # ==============================================================================
 
 ARG GO_VERSION=1.27.4
 ARG UBUNTU_VERSION=24.04
 
 # ------------------------------------------------------------------------------
-# Runtime Image (Ubuntu 24.04 LTS)
+# ランタイムイメージ（Ubuntu 24.04 LTS）
 # ------------------------------------------------------------------------------
 FROM ubuntu:${UBUNTU_VERSION} AS runtime
 
@@ -26,12 +26,12 @@ ENV DEBIAN_FRONTEND=noninteractive
 ARG TARGETARCH
 ARG GO_VERSION
 
-# System packages:
-#   - common runtime tools
-#   - Electron/Chromium shared libraries required by Orca
-#   - Hermes Agent's apt dependencies from its official Dockerfile
-#     (runtime_base + sqlite_build stages; `docker-cli` is Debian-only and
-#     not available on Ubuntu 24.04, so it is omitted)
+# システムパッケージ:
+#   - 一般的なランタイムツール
+#   - Orca に必要な Electron/Chromium の共有ライブラリ
+#   - Hermes Agent 公式 Dockerfile 由来の apt 依存関係
+#     （runtime_base + sqlite_build ステージ。`docker-cli` は Debian 専用で
+#     Ubuntu 24.04 には存在しないため除外）
 RUN apt-get -o Acquire::Retries=3 update && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     bash \
     build-essential \
@@ -88,9 +88,9 @@ RUN apt-get -o Acquire::Retries=3 update && apt-get -o Acquire::Retries=3 instal
     libxtst6 \
     && rm -rf /var/lib/apt/lists/*
 
-# SQLite for Hermes Agent (official Dockerfile `sqlite_build` stage, built in
-# place): the distro SQLite has the upstream WAL-reset corruption bug, so a
-# pinned, checksum-verified build replaces libsqlite3.so.0.
+# Hermes Agent 用 SQLite（公式 Dockerfile の `sqlite_build` ステージをこの場でビルド）:
+# ディストリビューション標準の SQLite にはアップストリームの WAL リセット破損バグがあるため、
+# バージョン固定・チェックサム検証済みのビルドで libsqlite3.so.0 を置き換える。
 #   https://github.com/NousResearch/hermes-agent/blob/main/Dockerfile
 ARG SQLITE_AUTOCONF_VERSION=3530400
 ARG SQLITE_SHA256=0e9483900e92cd5de8fd48d16bf9200145a61f7fd5be542a5ac81d8a9516eb9c
@@ -142,29 +142,28 @@ db.execute(\"INSERT INTO docs VALUES ('hermes')\"); \
 sys.exit('SQLite FTS5 trigram self-test failed') if db.execute(\"SELECT count(*) FROM docs WHERE docs MATCH 'erm'\").fetchone()[0] != 1 else None; \
 db.close()"
 
-# Non-root runtime user `melon` and the single-user Nix directory for devbox.
-# /home/melon/orca/workspaces is Orca's default workspace directory (shared
-# with the dind sidecar).
+# 非 root の実行ユーザー `melon` と、devbox 用のシングルユーザー Nix ディレクトリ。
+# /home/melon/orca/workspaces は Orca のデフォルトワークスペースディレクトリ（dind サイドカーと共有）。
 RUN useradd --create-home --shell /bin/bash melon \
     && mkdir -p /home/melon/orca/workspaces /home/melon/.config/melon /nix /etc/nix \
     && printf 'experimental-features = nix-command flakes\nsandbox = false\n' > /etc/nix/nix.conf \
     && chown -R melon:melon /home/melon /nix
 
-# Nix in single-user mode (official: sh <(curl --proto '=https' --tlsv1.2 -L
-# https://nixos.org/nix/install) --no-daemon, run as the non-root user) so
-# `devbox` works without root/systemd. Heavy and rarely changing, so it runs
-# early. /nix/var/nix/profiles/default is linked so `nix` stays on PATH even
-# when an existing /home/melon volume is reused.
+# シングルユーザーモードの Nix（公式手順: 非 root ユーザーで
+# sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --no-daemon を実行）。
+# これにより root/systemd なしで `devbox` が動作する。重く変更頻度が低いため早い段階で実行する。
+# 既存の /home/melon ボリュームを再利用しても `nix` が PATH 上に残るよう
+# /nix/var/nix/profiles/default にリンクを張る。
 #   https://nixos.org/download/
-# `sandbox = false` (above): Docker's default profile does not allow the user
-# namespaces the Nix build sandbox needs (NixOS wiki, Nix Installation Guide).
+# 上記の `sandbox = false`: Docker のデフォルトプロファイルでは Nix ビルドサンドボックスが
+# 必要とするユーザー名前空間が許可されていないため（NixOS wiki, Nix Installation Guide）。
 USER melon
 RUN curl --proto '=https' --tlsv1.2 -fsSL --retry 3 https://nixos.org/nix/install | sh -s -- --no-daemon \
     && mkdir -p /nix/var/nix/profiles \
     && ln -sfn "$(readlink -f /home/melon/.nix-profile)" /nix/var/nix/profiles/default
 USER root
 
-# Go toolchain (official: extract the release tarball into /usr/local)
+# Go ツールチェーン（公式手順: リリース tarball を /usr/local に展開）
 #   https://go.dev/doc/install
 RUN set -eux; \
     curl -fL --retry 3 -o /tmp/go.tar.gz \
@@ -173,7 +172,7 @@ RUN set -eux; \
     rm -f /tmp/go.tar.gz; \
     /usr/local/go/bin/go version
 
-# GitHub CLI (official apt repository)
+# GitHub CLI（公式 apt リポジトリ）
 #   https://github.com/cli/cli/blob/trunk/docs/install_linux.md
 RUN set -eux; \
     mkdir -p -m 755 /etc/apt/keyrings; \
@@ -189,9 +188,9 @@ RUN set -eux; \
     apt-get install -y gh; \
     rm -rf /var/lib/apt/lists/*
 
-# Docker CLI, Buildx and Compose plugins (official apt repository). The daemon
-# is the official `docker:dind` sidecar in compose.yaml, so docker-ce and
-# containerd.io are not installed here.
+# Docker CLI、Buildx、Compose プラグイン（公式 apt リポジトリ）。
+# デーモンは compose.yaml の公式 `docker:dind` サイドカーを使用するため、
+# docker-ce と containerd.io はここにはインストールしない。
 #   https://docs.docker.com/engine/install/ubuntu/
 RUN set -eux; \
     install -m 0755 -d /etc/apt/keyrings; \
@@ -212,31 +211,30 @@ RUN set -eux; \
     docker buildx version; \
     docker compose version
 
-# nono (official: curl -fsSL https://nono.sh/install.sh | sh; NONO_INSTALL_DIR
-# is the installer's documented install-location variable). The release
-# archive's owner (uid 1001, which is `melon` here) survives extraction as
-# root, so the binary is handed back to root.
+# nono（公式手順: curl -fsSL https://nono.sh/install.sh | sh。NONO_INSTALL_DIR は
+# インストーラーの公式インストール先変数）。リリースアーカイブの所有者（uid 1001、ここでは
+# `melon` に相当）が root 展開時にも保持されるため、バイナリの所有者を root に戻す。
 RUN set -eux; \
     NONO_INSTALL_DIR=/usr/local/bin sh -c 'curl -fsSL --retry 3 https://nono.sh/install.sh | sh'; \
     chown root:root /usr/local/bin/nono; \
     chmod 0755 /usr/local/bin/nono; \
     nono --version
 
-# chezmoi (official: sh -c "$(curl -fsLS get.chezmoi.io)" -- -b <install-dir>)
+# chezmoi（公式手順: sh -c "$(curl -fsLS get.chezmoi.io)" -- -b <インストール先>）
 RUN set -eux; \
     sh -c "$(curl -fsLS --retry 3 https://get.chezmoi.io)" -- -b /usr/local/bin; \
     test -x /usr/local/bin/chezmoi
 
-# devbox (official: curl -fsSL https://get.jetify.com/devbox | bash;
-# -f skips the interactive confirmation prompt). The installed launcher is a
-# shell script written with mode 0711, which only root can read and so run;
-# 0755 lets `melon` run it. It downloads the devbox binary per user on first use.
+# devbox（公式手順: curl -fsSL https://get.jetify.com/devbox | bash。
+# -f で対話的な確認プロンプトをスキップ）。インストールされるランチャーはモード 0711 の
+# シェルスクリプトで、そのままでは root しか読み取り・実行できないため 0755 に変更して
+# `melon` から実行できるようにする。初回実行時にユーザーごとに devbox バイナリを取得する。
 RUN set -eux; \
     curl -fsSL --retry 3 https://get.jetify.com/devbox | bash -s -- -f; \
     chmod 0755 /usr/local/bin/devbox; \
     bash -n /usr/local/bin/devbox
 
-# Orca (official: .deb package installed with apt on Debian/Ubuntu)
+# Orca（公式手順: Debian/Ubuntu で apt により .deb パッケージをインストール）
 #   https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx
 ARG ORCA_VERSION=v1.4.279
 RUN set -eux; \
@@ -251,18 +249,17 @@ RUN set -eux; \
     test -x /usr/bin/orca-ide
 
 # ------------------------------------------------------------------------------
-# AI agent CLIs (updated often, so after the system tools)
+# AI エージェント CLI（更新頻度が高いためシステムツールの後に配置）
 # ------------------------------------------------------------------------------
 
-# Hermes Agent: the official image build (the `runtime_base`, `python_deps`,
-# `icons`, `frontend_build`, `webapp_build` and `runtime` stages of the
-# official Dockerfile, "Immutable install tree") run in order in this stage.
-# s6-overlay, the Bot Screen desktop and the /opt/data user are left out.
+# Hermes Agent: 公式イメージビルド（公式 Dockerfile の `runtime_base`、`python_deps`、
+# `icons`、`frontend_build`、`webapp_build`、`runtime` ステージ、"Immutable install tree"）を
+# このステージ内で順に実行する。s6-overlay、Bot Screen デスクトップ、/opt/data ユーザーは省略。
 #   https://github.com/NousResearch/hermes-agent/blob/main/Dockerfile
 #   https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/docker.md
-# /opt/hermes is the root-owned, read-only runtime (sealed venv, pinned tools,
-# frontends) in the image layer, so a rebuild always updates it. User data
-# (config, auth, sessions, memories) lives in HERMES_HOME on the volume.
+# /opt/hermes はイメージ層に置く root 所有・読み取り専用のランタイム（固定 venv、固定ツール、
+# フロントエンド）であり、再ビルド時に必ず更新される。ユーザーデータ（設定、認証、セッション、
+# メモリ）はボリューム上の HERMES_HOME に配置する。
 ARG HERMES_VERSION=v0.23.5
 ARG HERMES_COMMIT=a428f5344f777ccafe389c79d5b09384abef1437
 ENV PYTHONUNBUFFERED=1 \
@@ -270,13 +267,12 @@ ENV PYTHONUNBUFFERED=1 \
     PLAYWRIGHT_BROWSERS_PATH=/opt/hermes/tools \
     HERMES_RUNTIME_DIR=/opt/hermes/tools
 
-# Source at the pinned release. /opt/hermes-src keeps the pristine tree (the
-# official build context after .dockerignore) for the final source copy.
-# The install stamp is written outside both trees and enters /opt/hermes only
-# with the final source copy, as in the official build (CI writes it into the
-# build context, which only the runtime stage's `COPY . .` brings in): a
-# `docker` stamp makes PM require the packaged PM runtime, which the earlier
-# steps have not staged yet ("packaged PM runtime is missing").
+# 固定リリースのソースを取得する。/opt/hermes-src には最終ソースコピー用の元のツリー
+# （公式ビルドコンテキストの .dockerignore 適用後相当）を保持する。
+# インストールスタンプは両ツリーの外に書き出し、公式ビルド（CI がビルドコンテキストに書き出し、
+# runtime ステージの `COPY . .` でのみ取り込まれる）と同様に最終ソースコピー時のみ /opt/hermes へ
+# 配置する。`docker` スタンプがあると PM がパッケージ済み PM ランタイムを要求するが、前段の
+# ステップではまだステージングされていないためエラー（"packaged PM runtime is missing"）になる。
 RUN set -eux; \
     git clone --depth 1 --branch "${HERMES_VERSION}" https://github.com/NousResearch/hermes-agent.git /opt/hermes-src; \
     test "$(git -C /opt/hermes-src rev-parse HEAD)" = "${HERMES_COMMIT}"; \
@@ -290,7 +286,7 @@ RUN set -eux; \
 
 WORKDIR /opt/hermes
 
-# runtime_base: pinned toolchain from pm/lock.json into /opt/hermes/tools
+# runtime_base: pm/lock.json に従い固定ツールチェーンを /opt/hermes/tools へ配置
 RUN set -eu; \
     python3 -c 'from pm import ensure; [ensure(name, explicit=True) for name in ("uv", "chromium", "npm", "ffmpeg", "ripgrep")]'; \
     python3 -c 'from pathlib import Path; from pm import installed_package; [Path("/usr/local/bin", command).symlink_to(installed_package(package).binary) for command, package in (("python3", "python"), ("node", "node"), ("npm", "npm"), ("ffmpeg", "ffmpeg"), ("rg", "ripgrep"))]; Path("/usr/local/bin/ffprobe").symlink_to(installed_package("ffmpeg").binary.with_name("ffprobe"))'; \
@@ -303,23 +299,23 @@ RUN set -eu; \
     mkdir -p /etc/hermes; \
     printf '%s' "$browser_bin" > /etc/hermes/chromium-executable-path
 
-# runtime_base: resident PM runtime
+# runtime_base: 常駐 PM ランタイム
 RUN python3 -c 'from pathlib import Path; from pm import stage_manager_runtime; from scripts.bundles.payload import seal_pm_runtime; root = Path("/opt/hermes"); python = Path("/usr/local/bin/python3").resolve(); stage_manager_runtime(python=python, destination=root / "pm-runtime", project=root / "pm"); seal_pm_runtime(root, python)'
 
 ENV HERMES_PYTHON=/usr/local/bin/python3 \
     CC=gcc \
     CXX=g++
 
-# python_deps: sealed application environment
+# python_deps: 固定アプリケーション環境
 RUN python3 -m pm.build_env --source /opt/hermes --python /usr/local/bin/python3 \
     --cache /opt/hermes/uv-cache \
     --out /opt/hermes/.venv --no-install-project --sealed --record-selection \
     --extra all --extra messaging --extra otlp --extra anthropic --extra bedrock \
     --extra azure-identity --extra matrix --extra google-chat --extra fal --extra documents
 
-# icons, frontend_build and webapp_build: built in scratch copies of the source
-# with a scratch tool store, so frontend dependencies and pnpm never enter the
-# runtime tree (as in the official separate stages); only the products are kept.
+# icons、frontend_build、webapp_build: ソースの一時コピーと一時ツールストア上でビルドし、
+# フロントエンド依存関係や pnpm がランタイムツリーに入らないようにして（公式の分離ステージと
+# 同様）、成果物のみを残す。
 RUN set -eu; \
     /opt/hermes/.venv/bin/python -I scripts/generate_icons.py --source /opt/hermes --out /tmp/hermes-icons; \
     export HERMES_RUNTIME_DIR=/tmp/hermes-build-tools; \
@@ -343,7 +339,7 @@ RUN set -eu; \
     cd /opt/hermes; \
     rm -rf /tmp/hermes-frontend /tmp/hermes-webapp /tmp/hermes-icons /tmp/hermes-build-tools /tmp/hermes-build-bin /root/.local/share/pnpm /root/.cache/pnpm
 
-# runtime: TypeScript, the Photon sidecar dependencies and the frontend products
+# runtime: TypeScript、Photon サイドカー依存関係、フロントエンド成果物
 RUN set -eu; \
     mkdir -p /opt/hermes/node_modules/.bin; \
     cp -a /opt/products/typescript /opt/hermes/node_modules/typescript; \
@@ -358,8 +354,8 @@ RUN set -eu; \
     cp -a /opt/products/webapp/. /opt/hermes/apps/desktop/dist-webapp/; \
     rm -rf /opt/products
 
-# runtime: source copy (the pristine tree wins over the products, as `COPY . .`
-# does after them), read-only permissions, assembly, exec shim and stamps
+# runtime: ソースコピー（成果物の後に `COPY . .` する場合と同様に元のツリーを優先）、
+# 読み取り専用パーミッション、アセンブリ、exec シム、各種スタンプの設定
 RUN set -eu; \
     cp -a /opt/hermes-src/. /opt/hermes/; \
     cp /opt/hermes-install-stamp.json /opt/hermes/install-stamp.json; \
@@ -386,17 +382,15 @@ RUN set -eu; \
     HERMES_DOCKER_EXEC_AS_ROOT=1 HERMES_HOME=/tmp/hermes-build-home /opt/hermes/bin/hermes --version; \
     rm -rf /tmp/hermes-build-home /root/.hermes
 
-# Build helpers used the system Python; Hermes' children need the sealed runtime.
-# HERMES_HOME (user data) is on the /home/melon volume; the entrypoint seeds it.
-# Only user data belongs on the volume; the runtime is updated by rebuilds:
-#   HERMES_INSTALL_STATE_DIR: names the install-state folder for every Hermes
-#     process (pm/environments.py named_install_state_dir). Hermes then selects
-#     the sealed environment shipped in /opt/hermes, never a dependency
-#     environment recorded on the data volume, and refuses to build one
-#     (refuse_dependency_change), explicit installs included. The folder only
-#     holds locks/markers; it is outside the volume and owned by `melon`.
-#   HERMES_DISABLE_LAZY_INSTALLS: the official image's switch that stops
-#     on-demand installs.
+# ビルドヘルパーはシステム Python を使用したが、Hermes の子プロセスには固定ランタイムが必要。
+# HERMES_HOME（ユーザーデータ）は /home/melon ボリューム上にあり、entrypoint がシードする。
+# ボリュームに置くのはユーザーデータのみとし、ランタイムは再ビルドで更新する:
+#   HERMES_INSTALL_STATE_DIR: すべての Hermes プロセスに対する install-state フォルダを指定する
+#     （pm/environments.py の named_install_state_dir）。これにより Hermes はデータボリューム上に
+#     記録された依存関係環境ではなく /opt/hermes 同梱の固定環境を選択し、明示的インストールを
+#     含め新規構築を拒否する（refuse_dependency_change）。このフォルダはロック／マーカーのみを
+#     保持し、ボリューム外に配置して所有者を `melon` にする。
+#   HERMES_DISABLE_LAZY_INSTALLS: オンデマンドインストールを停止する公式イメージのスイッチ。
 ENV HERMES_PYTHON=/opt/hermes/.venv/bin/python \
     HERMES_WEB_DIST=/opt/hermes/hermes_cli/web_dist \
     HERMES_TUI_DIR=/opt/hermes/ui-tui \
@@ -407,8 +401,8 @@ RUN install -d -o melon -g melon -m 0700 /var/lib/hermes-install-state
 
 WORKDIR /
 
-# Antigravity CLI (official: curl -fsSL https://antigravity.google/cli/install.sh | bash;
-# --dir is the installer's documented custom install directory option)
+# Antigravity CLI（公式手順: curl -fsSL https://antigravity.google/cli/install.sh | bash。
+# --dir はインストーラーの公式カスタムインストール先オプション）
 RUN set -eux; \
     mkdir -p /opt/agents/bin; \
     bash -c 'curl -fsSL --retry 3 https://antigravity.google/cli/install.sh | bash -s -- --dir /opt/agents/bin'; \
@@ -417,13 +411,13 @@ RUN set -eux; \
     ln -sfn /opt/agents/bin/agy /usr/local/bin/agy; \
     test -x /usr/local/bin/agy
 
-# Claude Code (official devcontainer image build: npm install -g
-# @anthropic-ai/claude-code, with NPM_CONFIG_PREFIX outside the Node install)
+# Claude Code（公式 devcontainer イメージのビルド手順: npm install -g
+# @anthropic-ai/claude-code。NPM_CONFIG_PREFIX は Node インストール先の外に設定）
 #   https://github.com/anthropics/claude-code/blob/main/.devcontainer/Dockerfile
-# npm/node are the pinned ones from the Hermes tool store (/usr/local/bin).
-# npm 12 runs install scripts only for packages named in `allow-scripts`; the
-# package's postinstall puts the native binary in place of its bin/claude.exe
-# stub, so it is allowed here.
+# npm/node は Hermes のツールストア（/usr/local/bin）の固定版を使用する。
+# npm 12 では `allow-scripts` に指定したパッケージのみインストールスクリプトが実行される。
+# 本パッケージの postinstall は bin/claude.exe スタブをネイティブバイナリで置き換えるため、
+# ここで許可している。
 ARG CLAUDE_CODE_VERSION=latest
 RUN set -eux; \
     NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
@@ -435,10 +429,10 @@ RUN set -eux; \
     HOME=/tmp/claude-build-home claude --version; \
     rm -rf /tmp/claude-build-home
 
-# Codex CLI (official: curl -fsSL https://chatgpt.com/codex/install.sh | sh;
-# CODEX_NON_INTERACTIVE / CODEX_RELEASE / CODEX_HOME / CODEX_INSTALL_DIR are
-# the installer's supported variables. The package lives in /opt/agents/.codex;
-# the runtime CODEX_HOME of the `melon` user stays the default ~/.codex.)
+# Codex CLI（公式手順: curl -fsSL https://chatgpt.com/codex/install.sh | sh。
+# CODEX_NON_INTERACTIVE / CODEX_RELEASE / CODEX_HOME / CODEX_INSTALL_DIR は
+# インストーラーがサポートする変数。パッケージは /opt/agents/.codex に配置し、
+# 実行時の `melon` ユーザーの CODEX_HOME はデフォルトの ~/.codex のままとする）
 ARG CODEX_VERSION=latest
 RUN set -eux; \
     CODEX_NON_INTERACTIVE=1 \
@@ -450,9 +444,9 @@ RUN set -eux; \
     chmod -R a+rX,go-w /opt/agents; \
     codex --version
 
-# rtk (official: curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh;
-# RTK_INSTALL_DIR / RTK_VERSION are the installer's variables; it verifies the
-# release checksum). Only the binary is installed; `rtk init` is left to the user.
+# rtk（公式手順: curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh。
+# RTK_INSTALL_DIR / RTK_VERSION はインストーラーの変数であり、リリースのチェックサム検証も行われる）。
+# バイナリのみをインストールし、`rtk init` はユーザーに委ねる。
 #   https://github.com/rtk-ai/rtk
 ARG RTK_VERSION=latest
 RUN set -eux; \
@@ -463,13 +457,12 @@ RUN set -eux; \
     chmod 0755 /usr/local/bin/rtk; \
     rtk --version
 
-# Machine id kept on the /home/melon volume. The apt layer (dbus) bakes a random
-# /etc/machine-id into the image, so it changed on every rebuild of that layer.
-# Orca (orcad) records the machine id in the instance lock of its data root
-# (/home/melon/.config/orca) and binds its credential key to it: with a new id
-# it treats the lock left by the previous container as held by another machine
-# and refuses to start. The links point at a file the entrypoint creates once
-# per volume, so the id lives as long as the Orca data it belongs to.
+# /home/melon ボリューム上に保持する machine-id。apt レイヤー（dbus）がランダムな
+# /etc/machine-id をイメージ内に焼き込むため、そのレイヤーを再ビルドするたびに値が変わっていた。
+# Orca（orcad）はデータルート（/home/melon/.config/orca）のインスタンスロックに machine-id を
+# 記録し、認証情報キーもそれに紐づけるため、ID が変わると前コンテナのロックを別マシンが保持中と
+# みなして起動を拒否する。entrypoint がボリュームごとに 1 度だけ作成するファイルへリンクを張る
+# ことで、machine-id が対応する Orca データと同じ寿命を持つようにする。
 RUN set -eux; \
     rm -f /etc/machine-id /var/lib/dbus/machine-id; \
     ln -s /home/melon/.config/melon/machine-id /etc/machine-id; \
@@ -478,27 +471,27 @@ RUN set -eux; \
     test "$(readlink /etc/machine-id)" = /home/melon/.config/melon/machine-id
 
 # ------------------------------------------------------------------------------
-# Entrypoint (changes with this repository, so last)
+# Entrypoint（本リポジトリとともに変更されるため最後に配置）
 # ------------------------------------------------------------------------------
 COPY --chown=root:root entrypoint.sh /usr/local/bin/melon-entrypoint.sh
-# The image-layer tools must stay root:root and not group/other-writable
-# (tamper resistance); fail the build if an installer left anything else.
-# /usr/local/share/fonts is Ubuntu's own root:staff 2775 directory (base-files).
+# イメージ層のツールは root:root 所有かつグループ／その他に書き込み不可に保つ（改ざん耐性）。
+# いずれかのインストーラーがそれに反するファイルを残していた場合はビルドを失敗させる。
+# /usr/local/share/fonts は Ubuntu 標準の root:staff 2775 ディレクトリ（base-files）。
 RUN set -eu; \
     chmod 0755 /usr/local/bin/melon-entrypoint.sh; \
     bad="$(find /usr/local /opt /usr/libexec/docker ! -type l ! -path /usr/local/share/fonts \
       \( ! -user root -o ! -group root -o -perm -0020 -o -perm -0002 \) -print | head -n 20)"; \
     if [ -n "${bad}" ]; then printf 'not root:root or group/other-writable:\n%s\n' "${bad}" >&2; exit 1; fi
 
-# The entrypoint starts as root only to map `melon` to PUID / PGID, then drops
-# to `melon` with setpriv before anything else runs (see entrypoint.sh).
+# entrypoint は `melon` を PUID / PGID に対応付けるためだけに root で起動し、
+# 他の処理を実行する前に setpriv で `melon` へ権限を落とす（entrypoint.sh を参照）。
 USER root
 WORKDIR /home/melon
 
-# PATH: the system and image-layer (root-owned) directories come first and the
-# directories `melon` can write (Nix profiles, ~/.local/bin on the volume) last,
-# so a command of the same name always resolves to the image's own, including
-# for a root `docker exec` (which does not go through the entrypoint).
+# PATH: システムおよびイメージ層（root 所有）のディレクトリを先頭に置き、
+# `melon` が書き込み可能なディレクトリ（Nix プロファイル、ボリューム上の ~/.local/bin）を
+# 末尾に置くことで、同名のコマンドが常にイメージ側のものに解決されるようにする
+# （entrypoint を経由しない root での `docker exec` を含む）。
 ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/hermes/bin:/opt/Orca/resources/bin:/usr/local/go/bin:/home/melon/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/home/melon/.local/bin" \
     NIX_SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt" \
     GOPATH="/home/melon/go" \
