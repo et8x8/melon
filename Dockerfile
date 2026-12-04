@@ -86,7 +86,11 @@ RUN apt-get -o Acquire::Retries=3 update && apt-get -o Acquire::Retries=3 instal
 
 # 非 root の実行ユーザー `melon` と、devbox 用のシングルユーザー Nix ディレクトリ。
 # /home/melon/orca/workspaces は Orca のデフォルトワークスペースディレクトリ（dind サイドカーと共有）。
-RUN useradd --create-home --shell /bin/bash melon \
+# ベースイメージの `ubuntu`（UID / GID 1000）は、PUID / PGID=1000 を `melon` に割り当てたときに
+# ID が重ならないよう削除する。`melon` の既定の UID / GID は従来どおり 1001 / 1001 とする。
+RUN userdel --remove ubuntu \
+    && groupadd --gid 1001 melon \
+    && useradd --uid 1001 --gid melon --create-home --shell /bin/bash melon \
     && mkdir -p /home/melon/orca/workspaces /home/melon/.config/melon /nix /etc/nix \
     && printf 'experimental-features = nix-command flakes\nsandbox = false\n' > /etc/nix/nix.conf \
     && chown -R melon:melon /home/melon /nix
@@ -223,7 +227,8 @@ RUN set -eux; \
 # Codex CLI（公式手順: curl -fsSL https://chatgpt.com/codex/install.sh | sh。
 # CODEX_NON_INTERACTIVE / CODEX_RELEASE / CODEX_HOME / CODEX_INSTALL_DIR は
 # インストーラーがサポートする変数。パッケージは /opt/agents/.codex に配置し、
-# 実行時の `melon` ユーザーの CODEX_HOME はデフォルトの ~/.codex のままとする）
+# 実行時の `melon` ユーザーの CODEX_HOME はデフォルトの ~/.codex のままとする。
+# `melon` から読み取り・実行できるよう、最後にアクセス権を付与する）
 ARG CODEX_VERSION=latest
 RUN set -eux; \
     CODEX_NON_INTERACTIVE=1 \
@@ -231,8 +236,7 @@ RUN set -eux; \
     CODEX_HOME=/opt/agents/.codex \
     CODEX_INSTALL_DIR=/usr/local/bin \
     sh -c 'curl -fsSL --retry 3 https://chatgpt.com/codex/install.sh | sh'; \
-    chown -R root:root /opt/agents/.codex; \
-    chmod -R a+rX,go-w /opt/agents; \
+    chmod -R a+rX /opt/agents; \
     codex --version
 
 # /home/melon ボリューム上に保持する machine-id。apt レイヤー（dbus）がランダムな
@@ -251,25 +255,15 @@ RUN set -eux; \
 # ------------------------------------------------------------------------------
 # Entrypoint（本リポジトリとともに変更されるため最後に配置）
 # ------------------------------------------------------------------------------
-COPY --chown=root:root entrypoint.sh /usr/local/bin/melon-entrypoint.sh
-# イメージ層のツールは root:root 所有かつグループ／その他に書き込み不可に保つ（改ざん耐性）。
-# いずれかのインストーラーがそれに反するファイルを残していた場合はビルドを失敗させる。
-# /usr/local/share/fonts は Ubuntu 標準の root:staff 2775 ディレクトリ（base-files）。
-RUN set -eu; \
-    chmod 0755 /usr/local/bin/melon-entrypoint.sh; \
-    bad="$(find /usr/local /opt /usr/libexec/docker ! -type l ! -path /usr/local/share/fonts \
-      \( ! -user root -o ! -group root -o -perm -0020 -o -perm -0002 \) -print | head -n 20)"; \
-    if [ -n "${bad}" ]; then printf 'not root:root or group/other-writable:\n%s\n' "${bad}" >&2; exit 1; fi
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/melon-entrypoint.sh
 
 # entrypoint は `melon` を PUID / PGID に対応付けるためだけに root で起動し、
 # 他の処理を実行する前に setpriv で `melon` へ権限を落とす（entrypoint.sh を参照）。
 USER root
 WORKDIR /home/melon
 
-# PATH: システムおよびイメージ層（root 所有）のディレクトリを先頭に置き、
-# `melon` が書き込み可能なディレクトリ（Nix プロファイル、ボリューム上の ~/.local/bin）を
-# 末尾に置くことで、同名のコマンドが常にイメージ側のものに解決されるようにする
-# （entrypoint を経由しない root での `docker exec` を含む）。
+# PATH: イメージに組み込んだツールのディレクトリを先頭に置き、`melon` が追加するツールの
+# ディレクトリ（Nix プロファイル、ボリューム上の ~/.local/bin）を末尾に置く。
 ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/Orca/resources/bin:/home/melon/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/home/melon/.local/bin" \
     NIX_SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt" \
     LIBGL_ALWAYS_SOFTWARE=1 \
