@@ -1,6 +1,6 @@
 # Docker リモート実行構成（Orca + AI エージェント + DinD）
 
-Orca リモートサーバー（`orca serve`）と複数の AI エージェント CLI（`claude` / `codex` / `agy` / `hermes`）・`rtk`・`nono`・`devbox`（Nix 込み）・`chezmoi`・`gh`・Docker CLI（Buildx / Compose プラグイン）・Go ツールチェーンを収めた **`melon` コンテナ** と、Docker in Docker 用の公式 **`docker:dind` サイドカーコンテナ**（および起動時にボリュームのサブパスと所有権を整えて終了するワンショット初期化サービス **`melon-home-init`**）の Compose 構成（`compose.yaml`）です。
+Orca リモートサーバー（`orca serve`）と複数の AI エージェント CLI（`claude` / `codex` / `agy`）・`devbox`（Nix 込み）・`gh`・Docker CLI（Buildx / Compose プラグイン）を収めた **`melon` コンテナ** と、Docker in Docker 用の公式 **`docker:dind` サイドカーコンテナ**（および起動時にボリュームのサブパスと所有権を整えて終了するワンショット初期化サービス **`melon-home-init`**）の Compose 構成（`compose.yaml`）です。
 
 ローカルの Orca デスクトップ／モバイルクライアントからこの環境へペアリング接続し、コンテナ内から `docker` 操作を実行できます。
 
@@ -10,7 +10,7 @@ Orca リモートサーバー（`orca serve`）と複数の AI エージェン�
 
 本 Dockerfile は開発用途向けであり、イメージサイズ削減よりも、関連ファイルやランタイムの欠落による AI エージェントの機能不全・障害調査コストを防ぐことを優先しています。すべてのツールは最終イメージ（`runtime` ステージ）へ直接インストールします。
 
-また、サプライチェーン攻撃のリスクを避けるため、Hermes Agent を含むすべてのツールは **各公式手順または公式が提供するイメージのビルド方法と同一の手順** のみを使用し、サードパーティ製の手順は使用しません。
+また、サプライチェーン攻撃のリスクを避けるため、すべてのツールは **各公式手順または公式が提供するイメージのビルド方法と同一の手順** のみを使用し、サードパーティ製の手順は使用しません。
 
 再ビルド時のキャッシュ効率を高めるため、`Dockerfile` では重く変更頻度の低い処理（OS パッケージ・Nix・基盤ツール等）を前方に、更新頻度の高い処理（AI エージェント群・`entrypoint.sh` のコピー等）を後方に配置しています。
 
@@ -23,29 +23,26 @@ Orca リモートサーバー（`orca serve`）と複数の AI エージェン�
 | ツール | 導入方法（公式手順） |
 |---|---|
 | Orca | リリースの `.deb`（`orca-ide_<version>_<arch>.deb`）を `apt-get install` で導入（[Install → Linux](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx)）。`/opt/Orca` に配置され、`/usr/bin/orca-ide serve` で起動します |
-| Go | `go<version>.linux-<arch>.tar.gz` を `/usr/local` へ展開（[go.dev/doc/install](https://go.dev/doc/install)） |
-| `nono` | `curl -fsSL https://nono.sh/install.sh \| sh`（`NONO_INSTALL_DIR=/usr/local/bin`、展開後に `root:root`・`0755` へ正規化） |
 | `gh` | GitHub CLI 公式 apt リポジトリ（[install_linux.md](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)） |
 | `docker` | Docker 公式 apt リポジトリ（[docs.docker.com/engine/install/ubuntu](https://docs.docker.com/engine/install/ubuntu/)）から `docker-ce-cli`・`docker-buildx-plugin`・`docker-compose-plugin` を導入（デーモンは `dind` サイドカー） |
-| `chezmoi` | `sh -c "$(curl -fsLS get.chezmoi.io)" -- -b /usr/local/bin` |
 | `devbox` | `curl -fsSL https://get.jetify.com/devbox \| bash -s -- -f`（`-f` は確認プロンプトの省略。ランチャーを `chmod 0755` して非 root 実行可能化） |
 | `codex` | 公式インストーラ（`https://chatgpt.com/codex/install.sh`、`CODEX_INSTALL_DIR=/usr/local/bin`、展開後に `root:root`・`a+rX,go-w` へ正規化） |
+| Node.js、npm | Node.js の公式アーカイブを SHA-256 で照合して `/usr/local` に展開し、`npm install -g npm@<version>` で npm のバージョンを固定 |
 | `claude` | 公式 devcontainer と同じ `npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@<version>`（`NPM_CONFIG_PREFIX=/opt/agents/npm-global`。npm 12 でネイティブバイナリ配置の `postinstall` を許可） |
 | `agy` | 公式インストーラ（`https://antigravity.google/cli/install.sh`、`--dir /opt/agents/bin`） |
-| `rtk` | 公式インストーラ（`https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh`、`RTK_INSTALL_DIR=/usr/local/bin`、`root:root`・`0755`、バイナリ導入のみ） |
-| `hermes` | 公式 Dockerfile（v0.23.5・Immutable install tree 構成）の各ステージ手順を `runtime` ステージ内で順に実行し、`/opt/hermes` へ導入（s6-overlay・Bot Screen・Debian 固有 `docker-cli` は除外） |
+| `python`、`python3` | Ubuntu の `python-is-python3`、`python3` パッケージを使用 |
+| `ffmpeg`、`ffprobe`、`rg` | Ubuntu の `ffmpeg`、`ripgrep` パッケージを `apt-get install` で導入 |
 | Nix | `curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install \| sh -s -- --no-daemon` によるシングルユーザー導入（ユーザー `melon` で実行） |
 
 ### `ubuntu:24.04` をランタイムベースに選んだ理由
 
 1. **Orca 公式ヘッドレス Linux 構成との互換性**: Orca のヘッドレス Linux サーバー／Docker 構成は `ubuntu:24.04`（Electron/Chromium 用の `t64` 系共有ライブラリを含む）で動作実績があります。
-2. **軽量性と新 glibc の両立**: `ubuntu:24.04` のベースサイズは約 78MB（`debian:bookworm-slim` の約 75MB とほぼ同等）でありながら、glibc 2.39 を備えるため `agy`・`nono`・Electron 等の最新ネイティブバイナリと互換性が高いです。
-3. **Hermes 同梱ツールチェーンの共有**: Hermes の公式手順により、`pm` が固定した版の Python（3.14）・`node`・`npm`・`npx`・`ffmpeg`・`ffprobe`・`rg` が `/usr/local/bin` へリンクされます（PATH 上の `python3` は Hermes の Python 3.14 になります）。Claude Code はこの `npm` を用いてイメージ層へ導入しています。
+2. **軽量性と新 glibc の両立**: `ubuntu:24.04` のベースサイズは約 78MB（`debian:bookworm-slim` の約 75MB とほぼ同等）でありながら、glibc 2.39 を備えるため `agy`・Electron 等の最新ネイティブバイナリと互換性が高いです。
 
 ### セキュリティ設計と永続化のポイント
 
 * **コンテナ境界によるホスト保護**: `melon` 内で `orca orchestration`（ローカル Unix ソケット）を連携させつつ、ホスト OS のファイル・認証情報からはコンテナ境界で隔離します。
-* **実行バイナリの改ざん防止と UID/GID マッピング（`PUID` / `PGID`）**: `nono`・`rtk`・各 CLI・`/opt/Orca`・`/opt/agents`・`/opt/hermes`・`/usr/libexec/docker` はすべて `root:root` 所有・グループ／その他書き込み不可（`go-w`）でコンテナイメージ層に配置し、ビルドの最終層で条件違反があれば失敗するよう自動検査しています。イメージの `ENV PATH` もシステムおよびイメージ層を先頭、利用者書き込み可能領域（Nix・`/home/melon/.local/bin`）を末尾に配置しています。ホスト側のディレクトリをコンテナへマウントした際の UID/GID 不一致を防ぐため、起動時の環境変数 `PUID` / `PGID`（既定: 現在の `melon` ユーザーと同じ `1001` / `1001`、`0` や使用中のシステムアカウント 1000 未満は拒否。一般アカウント 1000 以上と衝突する場合は `ubuntu` 等を削除して割り当て）に応じて、`entrypoint.sh`（bash＋Ubuntu 標準コマンドのみ。Python や Go バイナリには依存しない）が `melon` ユーザーの UID/GID とボリューム内（`/home/melon`・`/nix`・`/var/lib/hermes-install-state`）の所有権を付け替えたうえで（`find -P -xdev`・`chown -h` でシンボリックリンク非追従・マウント境界越え防止、`PUID`/`PGID` を後から変更して作り直した際も既存ボリュームを自動付け替え）、`setpriv` で非 root ユーザー `melon` へ権限降格してから Orca サーバーを起動します（コンテナは長時間稼働が基本であり、追加ランタイム依存を避ける方針を優先して、`restart: unless-stopped` による自動再起動時を含めシェルコマンドによる所有権付け替えに残る理論上の TOCTOU は既知制約として許容します）。`security_opt: no-new-privileges:true` を維持しているため、`setuid` やファイルケーパビリティによる権限昇格（共有ワークスペース経由の昇格を含む）も無効化されます（`sudo` は未導入、`ping` は ICMP datagram socket により動作します）。
+* **実行バイナリの改ざん防止と UID/GID マッピング（`PUID` / `PGID`）**: 各 CLI・`/opt/Orca`・`/opt/agents`・`/usr/libexec/docker` はすべて `root:root` 所有・グループ／その他書き込み不可（`go-w`）でコンテナイメージ層に配置し、ビルドの最終層で条件違反があれば失敗するよう自動検査しています。イメージの `ENV PATH` もシステムおよびイメージ層を先頭、利用者書き込み可能領域（Nix・`/home/melon/.local/bin`）を末尾に配置しています。ホスト側のディレクトリをコンテナへマウントした際の UID/GID 不一致を防ぐため、起動時の環境変数 `PUID` / `PGID`（既定: 現在の `melon` ユーザーと同じ `1001` / `1001`、`0` や使用中のシステムアカウント 1000 未満は拒否。一般アカウント 1000 以上と衝突する場合は `ubuntu` 等を削除して割り当て）に応じて、`entrypoint.sh`（bash＋Ubuntu 標準コマンドのみ。Python バイナリには依存しない）が `melon` ユーザーの UID/GID とボリューム内（`/home/melon`・`/nix`）の所有権を付け替えたうえで（`find -P -xdev`・`chown -h` でシンボリックリンク非追従・マウント境界越え防止、`PUID`/`PGID` を後から変更して作り直した際も既存ボリュームを自動付け替え）、`setpriv` で非 root ユーザー `melon` へ権限降格してから Orca サーバーを起動します（コンテナは長時間稼働が基本であり、追加ランタイム依存を避ける方針を優先して、`restart: unless-stopped` による自動再起動時を含めシェルコマンドによる所有権付け替えに残る理論上の TOCTOU は既知制約として許容します）。`security_opt: no-new-privileges:true` を維持しているため、`setuid` やファイルケーパビリティによる権限昇格（共有ワークスペース経由の昇格を含む）も無効化されます（`sudo` は未導入、`ping` は ICMP datagram socket により動作します）。
 * **`machine-id` の永続化とボリューム排他**: `/etc/machine-id`（および `/var/lib/dbus/machine-id`）は永続ボリューム上の `/home/melon/.config/melon/machine-id` へのシンボリックリンクとし、初回起動時に一度だけ生成します。Orca（`orcad`）のインスタンスロックと資格情報ストアがこの ID に紐づくため、イメージを再ビルドしても ID が変わらず起動失敗や資格情報の分断を防げます。また、起動時に `/home/melon/.config/melon/volume.lock` で `flock` による排他ロックを保持するため、1 つの `melon-home` ボリュームを同時に使える `melon` コンテナは 1 つだけです（2 つ目の `melon` はエラー終了します。なお `dind` サイドカーは `melon-home` のうち `orca/workspaces` サブパスのみを共有します）。
 * **Docker in Docker（`dind` サイドカー）の設計とセキュリティ前提**:
   * 公式 `docker:${DIND_VERSION:-29.10.1}-dind` を `privileged: true` のサイドカーとして起動し、`melon` は `network_mode: "service:dind"` で `dind` と同一のネットワーク名前空間を共有します（Orca ポート `${ORCA_PORT:-6769}` の公開は `dind` 側へ配置し、Docker デーモンのポート `2376` はホストへ公開しません）。`melon` からは TLS（`DOCKER_HOST=tcp://localhost:2376`、`DOCKER_TLS_VERIFY=1`、`DOCKER_CERT_PATH=/certs/client`）で接続し、クライアント証明書は `dind-certs-client` ボリューム経由で読み取り専用（`:ro`）マウントします。CA 鍵は `dind-certs-ca`・イメージやビルドキャッシュは `dind-data` に永続化します。
@@ -57,8 +54,6 @@ Orca リモートサーバー（`orca serve`）と複数の AI エージェン�
     * `/certs/client` のクライアント鍵を読める `melon` 内のプロセス（エージェント、および Orca ソケット経由の既知制約によりサンドボックス内ワーカーも間接的に）は特権 `dind` デーモン全体の管理権限を持ち、共有ディレクトリ（`orca/workspaces`・`/tmp`）の改変や Docker ホスト（VM 等）への脱出リスクが内在します（公式 `docker:dind` サイドカー構成における既知の前提として許容）。
     * `/tmp` はディスクではなくメモリ上の `tmpfs` となります（上限は既定でホストメモリの半分）。
     * 内側コンテナが `root` で作成したファイル・ディレクトリは共有ワークスペースや `/tmp` 上で `root` 所有となり、`root` が作ったディレクトリ内のファイルは `melon` から削除できません。必要に応じて `--user "$(id -u):$(id -g)"`（`PUID`/`PGID` と同じ値）を指定して実行してください。
-* **Hermes Agent のランタイムとユーザー設定の分離**: Hermes Agent のランタイム（sealed venv・ツール・フロントエンド一式）は永続ボリューム（`compose.yaml` の `volumes`）へ入れずコンテナイメージ層の `/opt/hermes` に配置するため、イメージ再ビルド時に確実に最新ランタイムへ更新されます。一方、ユーザー設定・認証情報・セッション・メモリ等のユーザーデータ（`HERMES_HOME=/home/melon/.hermes`）は永続ボリューム（`melon-home`）へ保存され、コンテナを破棄・再作成しても保持されます。
-  * なお、Hermes のツール（`node`・`chromium` 等のバイナリ）はイメージ内の `/opt/hermes/tools` を優先して使います。イメージに無い版のツールに限り、永続ボリューム上の `HERMES_HOME/tools` にあるものも使われます（利用者が `hermes pm install <tool>` で明示的に追加したものを含みます。遅延インストールは `HERMES_DISABLE_LAZY_INSTALLS=1` で無効化しているため自動では追加されません）。
 * **Nix の `sandbox = false` 設定について**: Docker の既定設定では Nix のビルドサンドボックスに必要な Linux user namespace を作成できないため、Nix 公式 wiki（Nix Installation Guide）が最後の手段として案内している `sandbox = false` を `/etc/nix/nix.conf` に設定しています。
 
 ---
@@ -138,53 +133,29 @@ docker compose -f compose.yaml exec -u melon melon bash
 コンテナ内で以下を実行します：
 
 ```bash
-# 1. 各 CLI の認証（OAuth / ログイン方式を使う場合）
+# 各 CLI の認証（OAuth / ログイン方式を使う場合）
 claude login
 codex login
 agy auth login   # 必要に応じて
-
-# 2. 任意: rtk のグローバルフック登録（エージェントのトークン節約を有効にする場合）
-rtk init -g
 ```
 
 API キー方式で使う場合は、ホスト側の環境変数（`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GH_TOKEN`）を `docker compose` 起動時に渡すこともできます。
 
 ---
 
-## Docker 環境での `nono`（Linux Landlock）の扱い
-
-Docker の既定 seccomp プロファイルやホストカーネルの設定によっては、コンテナ内部からの Linux Landlock（`nono`）が動作しない場合があります。
-
-* **Landlock が使える環境**: コンテナ隔離に加えて `nono` による最小権限隔離を利用できます（`no-new-privileges` 下でも動作します。なお、`nono --allow-cwd` は `/home/melon` 直下をカレントディレクトリにすると拒否ルールと重なり起動しないため、作業ディレクトリ配下で実行してください）。
-* **Landlock がブロックされる環境**: `nono` による隔離は利用できません。
-
----
-
-## Hermes Agent の制約
-
-* Docker 公式 apt リポジトリから `docker-ce-cli` を導入済みで `dind` サイドカーへ接続できるため `docker` コマンド自体は利用可能です（ただし Hermes の `docker` 端末バックエンドとしての実機動作は未検証です）。
-* ランタイム保護のため `HERMES_INSTALL_STATE_DIR` および `HERMES_DISABLE_LAZY_INSTALLS=1` を設定しており、実行時の依存追加（extras やプラグインの依存）はできません。追加が必要な場合は `Dockerfile` の `pm.build_env` の `--extra` を変更してイメージを再ビルドしてください。
-* 公式イメージにある `HERMES_WRITE_SAFE_ROOT`（書き込み先を `/opt/data` に限定する設定）は、本構成では Hermes を作業ディレクトリでのコーディングに利用するため設定していません。
-* 公式の起動処理のうちゲートウェイ向けの処理（デフォルトプラグイン事前導入、`api_server` キー生成、`HERMES_AUTH_JSON_BOOTSTRAP` 等の環境変数シード、UID 付け替え）は実行しません。
-
----
-
 ## イメージに組み込むソフトウェアの更新
 
-イメージに組み込むソフトウェアのバージョンを更新するときは、`Dockerfile` で対象ソフトウェアのバージョン指定とインストール手順を一緒に確認・更新します。Hermes Agent のリリースタグを変えるときは、取得したソースの照合に使う `HERMES_COMMIT` も更新します。
+イメージに組み込むソフトウェアのバージョンを更新するときは、`Dockerfile` で対象ソフトウェアのバージョン指定とインストール手順を一緒に確認・更新します。
 
-Codex、Claude Code、RTK は `Dockerfile` で `latest` を指定しています。これらのインストール処理が再実行されるビルドでは、同じ `Dockerfile` でも取得するバージョンが変わることがあります。
+Codex、Claude Code は `Dockerfile` で `latest` を指定しています。これらのインストール処理が再実行されるビルドでは、同じ `Dockerfile` でも取得するバージョンが変わることがあります。
 
 | 引数・変数 | 既定値 | 用途 |
 |---|---|---|
 | `ORCA_VERSION` | `v1.4.279` | 取得する Orca `.deb` のリリースタグ |
 | `CODEX_VERSION` | `latest` | 取得する `openai/codex` のリリースタグ（`latest` または `rust-vX.Y.Z`） |
+| `NODE_VERSION` | `26.12.1` | 公式アーカイブから導入する Node.js のバージョン |
+| `NPM_VERSION` | `12.2.2` | Claude Code の導入に使う npm のバージョン |
 | `CLAUDE_CODE_VERSION` | `latest` | `npm install -g` で導入する `@anthropic-ai/claude-code` のバージョン |
-| `RTK_VERSION` | `latest` | 取得する `rtk-ai/rtk` のリリースタグ（例：`v1.3.0`、`latest` で最新版） |
-| `HERMES_VERSION` | `v0.23.5` | 取得する `NousResearch/hermes-agent` のタグ（変更時は `HERMES_COMMIT` も同時に更新） |
-| `HERMES_COMMIT` | `a428f5344f777ccafe389c79d5b09384abef1437` | `HERMES_VERSION` のソース照合に使うコミット SHA |
-| `GO_VERSION` | `1.27.4` | 同梱する Go ツールチェーンのバージョン（パッチ番号まで指定） |
-| `SQLITE_AUTOCONF_VERSION` / `SQLITE_SHA256` | Hermes 公式 Dockerfile の固定値 | Hermes 用の SQLite ビルド指定（通常は変更不要） |
 
 ## Compose 変数
 

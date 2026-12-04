@@ -178,7 +178,7 @@ root_stage() {
     [ "$(/usr/bin/id -u "${AGENT}"):$(/usr/bin/id -g "${AGENT}")" = "${uid}:${gid}" ] \
       || fail "could not map ${AGENT} to ${uid}:${gid}"
   fi
-  for p in "${AGENT_HOME}" /nix /var/lib/hermes-install-state; do
+  for p in "${AGENT_HOME}" /nix; do
     reown_tree "${p}" "${cur_uid}" "${cur_gid}" "${uid}" "${gid}"
   done
   /usr/bin/chown -h "${uid}:${gid}" "${LOCK_FILE}"
@@ -235,126 +235,6 @@ if [ -z "${ORCA_INSTANCE_ID:-}" ]; then
   fi
   export ORCA_INSTANCE_ID
 fi
-# HERMES_HOME（/home/melon ボリューム上の Hermes Agent ユーザーデータ）を準備する。
-# ランタイムはイメージ層にある読み取り専用の /opt/hermes を使用する。ここでは公式イメージの
-# 起動フック（docker/stage2-hook.sh）のうち、非 root・非 s6 コンテナに該当する部分のみを行う
-# （ディレクトリの作成、初回起動時の設定シード、設定スキーマのマイグレーション、同梱スキルの同期）。
-# 失敗してもログ出力にとどめ、Orca の起動は止めない。
-#
-# ランタイムはイメージ側に保持する。HERMES_INSTALL_STATE_DIR（イメージ ENV）により、すべての
-# Hermes プロセスは /opt/hermes に同梱された固定環境を選択して依存関係の変更を拒否し、
-# HERMES_DISABLE_LAZY_INSTALLS=1 によりオンデマンドインストールを無効化する。
-# 公式の起動時依存関係リフレッシュ（データボリューム上に環境を再構築する処理）は実行しない。
-# ボリューム上の既存データはそのまま維持する。
-#
-# Python は /opt/hermes から -I（分離モード）で実行し、書き込み可能なボリューム上のもの
-# （カレントディレクトリ、PYTHONPATH、ユーザー site-packages）がイメージ内のモジュールを
-# 覆い隠さないようにする。
-hermes_refuse_symlink() {
-  # HERMES_HOME から対象パスまでの経路上にシンボリックリンクがある場合は書き込みを拒否する
-  local path="$1"
-  while [ -n "${path}" ] && [ "${path}" != "/" ]; do
-    if [ -L "${path}" ]; then
-      echo "[hermes] Warning: refusing to write through symlinked path ${path}" >&2
-      return 0
-    fi
-    [ "${path}" = "${HERMES_HOME}" ] && break
-    path="$(dirname "${path}")"
-  done
-  return 1
-}
-
-hermes_seed() {
-  # hermes_seed <HERMES_HOME 内の配置先> </opt/hermes 内のコピー元> [パーミッション]
-  local dest="${HERMES_HOME}/$1" src="/opt/hermes/$2" mode="${3:-}"
-  hermes_refuse_symlink "${dest}" && return 0
-  if [ ! -e "${dest}" ] && [ -f "${src}" ]; then
-    if [ -n "${mode}" ]; then
-      (umask 077 && cp "${src}" "${dest}")
-    else
-      cp "${src}" "${dest}"
-    fi
-  fi
-  if [ -n "${mode}" ] && [ -f "${dest}" ]; then
-    chmod "${mode}" "${dest}"
-  fi
-}
-
-prepare_hermes_home() {
-  local install_dir=/opt/hermes
-  local python="${install_dir}/.venv/bin/python"
-  [ -x "${python}" ] || return 0
-  : "${HERMES_HOME:=${HOME}/.hermes}"
-  export HERMES_HOME
-  cd "${install_dir}"
-
-  if [ -L "${HERMES_HOME}" ]; then
-    echo "[hermes] Warning: ${HERMES_HOME} is a symlink; skipping HERMES_HOME preparation" >&2
-    return 0
-  fi
-  local d
-  for d in backups cron sessions logs logs/gateways hooks memories skills skins plans workspace home pairing platforms/pairing; do
-    hermes_refuse_symlink "${HERMES_HOME}/${d}" || mkdir -p "${HERMES_HOME}/${d}"
-  done
-
-  # 初回起動時の設定シード（既存ファイルは上書きしない）。秘密情報ファイルは
-  # 既存のものを含め所有者のみ読み書き可能に保つ。
-  hermes_seed .env .env.example 600
-  hermes_seed config.yaml cli-config.yaml.example
-  hermes_seed SOUL.md docker/SOUL.md
-  if [ -f "${HERMES_HOME}/auth.json" ] && ! hermes_refuse_symlink "${HERMES_HOME}/auth.json"; then
-    chmod 600 "${HERMES_HOME}/auth.json"
-  fi
-
-  # install-method のスタンプは /opt/hermes 側にあるため、データディレクトリに残った古いコピーを削除する
-  if [ -f "${HERMES_HOME}/.install_method" ] && [ "$(tr -d '[:space:]' < "${HERMES_HOME}/.install_method")" = "docker" ]; then
-    rm -f "${HERMES_HOME}/.install_method"
-  fi
-
-  # イメージ更新後の設定スキーママイグレーション（リモート設定の場合はスキップ）。
-  # config.yaml と .env を読み書きし、backups/config に書き込むため、
-  # これらのいずれかがシンボリックリンクを経由する場合はスキップする。
-  local p migrate=1
-  for p in config.yaml .env auth.json backups backups/config; do
-    if hermes_refuse_symlink "${HERMES_HOME}/${p}"; then
-      echo "[hermes] Warning: skipping config migration (symlink at ${HERMES_HOME}/${p})" >&2
-      migrate=0
-      break
-    fi
-  done
-  local backend=""
-  [ "${migrate}" = 1 ] && \
-  backend="$("${python}" -I -c '
-import sys
-sys.path.insert(0, "/opt/hermes")
-from pathlib import Path
-from hermes_cli.env_loader import selected_config_backend_name
-print(selected_config_backend_name(Path(sys.argv[1])))
-' "${HERMES_HOME}" 2>/dev/null)" || backend=""
-  if [ "${backend}" != "remote" ] && [ -n "${backend}" ] && [ -f "${HERMES_HOME}/config.yaml" ]; then
-    "${python}" -I "${install_dir}/scripts/docker_config_migrate.py" \
-      || echo "[hermes] Warning: docker_config_migrate.py failed; continuing" >&2
-  fi
-
-  # 同梱スキルを HERMES_HOME/skills に同期する。既存ツリーへのコピーと更新を行うため、
-  # 同期先またはその配下にシンボリックリンクがある場合はスキップする。
-  local skills_link="" skills_checked=1
-  if hermes_refuse_symlink "${HERMES_HOME}/skills"; then
-    skills_link="${HERMES_HOME}/skills"
-  elif [ -d "${HERMES_HOME}/skills" ]; then
-    # 検査自体が成功し、かつシンボリックリンクが見つからなかった場合のみ同期する
-    skills_link="$(find "${HERMES_HOME}/skills" -type l -print -quit)" || skills_checked=0
-  fi
-  if [ "${skills_checked}" != 1 ]; then
-    echo "[hermes] Warning: skipping bundled skills sync (could not check ${HERMES_HOME}/skills for symlinks)" >&2
-  elif [ -n "${skills_link}" ]; then
-    echo "[hermes] Warning: skipping bundled skills sync (symlink at ${skills_link})" >&2
-  elif [ -d "${install_dir}/skills" ]; then
-    "${python}" -I "${install_dir}/tools/skills_sync.py" \
-      || echo "[hermes] Warning: skills_sync.py failed; continuing" >&2
-  fi
-}
-( prepare_hermes_home ) || echo "[hermes] Warning: HERMES_HOME preparation failed; continuing" >&2
 
 # ヘッドレス Electron（Orca）用の仮想 X フレームバッファを起動する。/tmp は dind サイドカーと
 # 共有されており本コンテナより長く存続するため、前回実行時のロックが残っていると Xvfb の起動が妨げられる。
