@@ -80,8 +80,9 @@ services:
     depends_on:
       melon-home-init:
         condition: service_completed_successfully
+    # melon はこのコンテナとネットワーク名前空間を共有するため、ホスト名も共有する（Orca のサーバー名になる）。
     # サーバー証明書の SAN には localhost / 127.0.0.1 / ::1 も入る（melon は localhost で接続する）
-    hostname: dind
+    hostname: melon
     privileged: true
     ports:
       # melon（同じネットワーク名前空間）の Orca のポート。

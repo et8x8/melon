@@ -52,6 +52,18 @@ docker compose logs -f melon
 
 ペアリング情報や資格情報は永続ボリューム（`melon-home`）に保存されるため、コンテナの再起動やイメージの再ビルド後も維持されます。
 
+### 3. Orca Mobile からの接続
+
+ログに出るペアリング URL はデスクトップ用で、Orca Mobile では使えません。また、このサーバーにつないだクライアントの設定画面（Settings → Mobile）からモバイル用リンクを作ろうとすると、「WebSocketトランスポートが実行されていません」と表示されて作れません。
+
+モバイル用のリンクは、起動中のサーバーに対してホストから次のコマンドで作ります（サーバーの再起動は不要です）。`--address` にはスマートフォンから到達できるアドレスを指定します。`127.0.0.1` は使えないため、Tailscale MagicDNS 名などを指定してください。
+
+```bash
+docker compose exec -u melon melon orca-ide pair --mobile --address <ホスト名>.<tailnet>.ts.net
+```
+
+表示された QR コードを Orca Mobile の **Pair** から読み取るか、リンクを貼り付けて接続します。ペアリング済みの端末とリンクの一覧は `docker compose exec -u melon melon orca-ide pair devices` で確認できます。
+
 ## 初回セットアップ（Git・認証）
 
 Git 設定や各 CLI の認証情報は永続ボリューム `/home/melon` に保存されるため、一度設定すればコンテナを作り直しても引き継がれます。
