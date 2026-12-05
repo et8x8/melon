@@ -6,7 +6,7 @@ Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI
 
 ## 同梱ツール
 
-`melon` コンテナ（Ubuntu 24.04 ベース、`amd64` / `arm64` 対応）には以下のツールが入っています。
+`melon` コンテナ（Ubuntu 24.04 ベース、`amd64` / `arm64` 対応、既定タイムゾーンは JST / `Asia/Tokyo`）には以下のツールが入っています。
 
 - **Orca**: リモートサーバー（`orca-ide serve`）
 - **AI エージェント CLI**: Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity CLI（`agy`）
@@ -104,6 +104,10 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 | `ANTHROPIC_API_KEY` | （空） | 任意。Claude Code で API キー認証を使う場合に指定 |
 | `OPENAI_API_KEY` | （空） | 任意。Codex CLI で API キー認証を使う場合に指定 |
 | `GH_TOKEN` | （空） | 任意。GitHub CLI のトークンを環境変数で渡す場合に指定 |
+
+### タイムゾーン
+
+`melon` コンテナのタイムゾーンは既定で JST（`Asia/Tokyo`）です。別のタイムゾーンを使いたい場合は、`compose.yaml`（または `compose.override.yaml`）の `melon` サービスの `environment` で環境変数 `TZ`（例: `TZ: UTC`）を指定して上書きできます（`TZ` を参照するコマンド・ランタイムに適用されます）。なお、`dind` サイドカーは UTC のままです。
 
 ## よく使う操作
 
