@@ -1,165 +1,148 @@
-# Docker リモート実行構成（Orca + AI エージェント + DinD）
+# melon
 
-Orca リモートサーバー（`orca serve`）と複数の AI エージェント CLI（`claude` / `codex` / `agy`）・`devbox`（Nix 込み）・`gh`・Docker CLI（Buildx / Compose プラグイン）を収めた **`melon` コンテナ** と、Docker in Docker 用の公式 **`docker:dind` サイドカーコンテナ**（および起動時にボリュームのサブパスと所有権を整えて終了するワンショット初期化サービス **`melon-home-init`**）の Compose 構成（`compose.yaml`）です。
+Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI・開発ツール・Docker in Docker（DinD）をまとめた Docker Compose 環境です。
 
-ローカルの Orca デスクトップ／モバイルクライアントからこの環境へペアリング接続し、コンテナ内から `docker` 操作を実行できます。
+ローカルの Orca クライアント（デスクトップ／モバイル）からペアリング接続し、ホスト環境から隔離されたコンテナ内で開発作業や `docker` 操作を行えます。
 
----
+## 同梱ツール
 
-## ベースイメージとビルド構成
+`melon` コンテナ（Ubuntu 24.04 ベース、`amd64` / `arm64` 対応）には以下のツールが入っています。
 
-本 Dockerfile は開発用途向けであり、イメージサイズ削減よりも、関連ファイルやランタイムの欠落による AI エージェントの機能不全・障害調査コストを防ぐことを優先しています。すべてのツールは最終イメージ（`runtime` ステージ）へ直接インストールします。
+- **Orca**: リモートサーバー（`orca-ide serve`）
+- **AI エージェント CLI**: Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity CLI（`agy`）
+- **コンテナ**: Docker CLI（Buildx / Compose プラグイン付き）。バックエンドは公式 `docker:dind` サイドカー
+- **開発ツール**: Git、`gh`（GitHub CLI）、`devbox`（Nix 込み）、Node.js / npm、Python 3、`ripgrep`（`rg`）、`jq`、`tmux`、`ffmpeg`、`cmake`、`build-essential` ほか
 
-また、サプライチェーン攻撃のリスクを避けるため、すべてのツールは **各公式手順または公式が提供するイメージのビルド方法と同一の手順** のみを使用し、サードパーティ製の手順は使用しません。
+## 前提条件
 
-再ビルド時のキャッシュ効率を高めるため、`Dockerfile` では重く変更頻度の低い処理（OS パッケージ・Nix・基盤ツール等）を前方に、更新頻度の高い処理（AI エージェント群・`entrypoint.sh` のコピー等）を後方に配置しています。
+- Docker および Docker Compose v2（`docker compose`）が動作する環境
+  - `dind` サイドカーが特権コンテナ（`privileged: true`）で動作するため、特権コンテナを許可する Docker 環境が必要です
+- 接続元のローカル Orca クライアント
 
-| ステージ | ベースイメージ | 役割 |
-|---|---|---|
-| `runtime`（最終） | **`ubuntu:24.04`** | 実行時パッケージと以下の各ツールを公式手順で導入し、非 root ユーザー `melon` で実行 |
-
-`runtime` ステージでの導入方法は次のとおりです。
-
-| ツール | 導入方法（公式手順） |
-|---|---|
-| Orca | リリースの `.deb`（`orca-ide_<version>_<arch>.deb`）を `apt-get install` で導入（[Install → Linux](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx)）。`/opt/Orca` に配置され、`/usr/bin/orca-ide serve` で起動します |
-| `gh` | GitHub CLI 公式 apt リポジトリ（[install_linux.md](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)） |
-| `docker` | Docker 公式 apt リポジトリ（[docs.docker.com/engine/install/ubuntu](https://docs.docker.com/engine/install/ubuntu/)）から `docker-ce-cli`・`docker-buildx-plugin`・`docker-compose-plugin` を導入（デーモンは `dind` サイドカー） |
-| `devbox` | `curl -fsSL https://get.jetify.com/devbox \| bash -s -- -f`（`-f` は確認プロンプトの省略。ランチャーを `chmod 0755` して非 root 実行可能化） |
-| `codex` | 公式インストーラ（`https://chatgpt.com/codex/install.sh`、`CODEX_INSTALL_DIR=/usr/local/bin`、展開後に `melon` から読み取れるよう `a+rX` を付与） |
-| Node.js、npm | Node.js の公式アーカイブを SHA-256 で照合して `/usr/local` に展開し、`npm install -g npm@<version>` で npm のバージョンを固定 |
-| `claude` | 公式 devcontainer と同じ `npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@<version>`（`NPM_CONFIG_PREFIX=/opt/agents/npm-global`。npm 12 でネイティブバイナリ配置の `postinstall` を許可） |
-| `agy` | 公式インストーラ（`https://antigravity.google/cli/install.sh`、`--dir /opt/agents/bin`） |
-| `python`、`python3` | Ubuntu の `python-is-python3`、`python3` パッケージを使用 |
-| `ffmpeg`、`ffprobe`、`rg` | Ubuntu の `ffmpeg`、`ripgrep` パッケージを `apt-get install` で導入 |
-| Nix | `curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install \| sh -s -- --no-daemon` によるシングルユーザー導入（ユーザー `melon` で実行） |
-
-### `ubuntu:24.04` をランタイムベースに選んだ理由
-
-1. **Orca 公式ヘッドレス Linux 構成との互換性**: Orca のヘッドレス Linux サーバー／Docker 構成は `ubuntu:24.04`（Electron/Chromium 用の `t64` 系共有ライブラリを含む）で動作実績があります。
-2. **軽量性と新 glibc の両立**: `ubuntu:24.04` のベースサイズは約 78MB（`debian:bookworm-slim` の約 75MB とほぼ同等）でありながら、glibc 2.39 を備えるため `agy`・Electron 等の最新ネイティブバイナリと互換性が高いです。
-
-### セキュリティ設計と永続化のポイント
-
-* **コンテナ境界によるホスト保護**: `melon` 内で `orca orchestration`（ローカル Unix ソケット）を連携させつつ、ホスト OS のファイル・認証情報からはコンテナ境界で隔離します。
-* **UID/GID マッピング（`PUID` / `PGID`）**: ホスト側のディレクトリをコンテナへマウントした際の UID/GID 不一致を防ぐため、起動時の環境変数 `PUID` / `PGID`（既定: `melon` ユーザーの `1001` / `1001`、`0` は指定不可）に応じて、`entrypoint.sh` が `melon` ユーザーの UID/GID とボリューム内（`/home/melon`・`/nix`）の所有権を付け替えたうえで、`setpriv` で非 root ユーザー `melon` へ権限を落としてから Orca サーバーを起動します。`PUID` / `PGID` を後から変更して作り直した場合も、既存ボリュームの所有権を自動で付け替えます。配下にバインドマウントしたホストのディレクトリは付け替えの対象外です。ベースイメージの `ubuntu` ユーザー（`1000`）は削除しているため、`PUID=1000` も指定できます。`security_opt: no-new-privileges:true` を指定しているため、`setuid` やファイルケーパビリティによる権限昇格はできません（`sudo` は未導入、`ping` は ICMP datagram socket により動作します）。
-* **`machine-id` の永続化とボリューム排他**: `/etc/machine-id`（および `/var/lib/dbus/machine-id`）は永続ボリューム上の `/home/melon/.config/melon/machine-id` へのシンボリックリンクとし、初回起動時に一度だけ生成します。Orca（`orcad`）のインスタンスロックと資格情報ストアがこの ID に紐づくため、イメージを再ビルドしても ID が変わらず起動失敗や資格情報の分断を防げます。また、起動時に `/home/melon/.config/melon/volume.lock` で `flock` による排他ロックを保持するため、1 つの `melon-home` ボリュームを同時に使える `melon` コンテナは 1 つだけです（2 つ目の `melon` はエラー終了します。なお `dind` サイドカーは `melon-home` のうち `orca/workspaces` サブパスのみを共有します）。
-* **Docker in Docker（`dind` サイドカー）の設計とセキュリティ前提**:
-  * 公式 `docker:${DIND_VERSION:-29.10.1}-dind` を `privileged: true` のサイドカーとして起動し、`melon` は `network_mode: "service:dind"` で `dind` と同一のネットワーク名前空間を共有します（Orca ポート `${ORCA_PORT:-6769}` の公開は `dind` 側へ配置し、Docker デーモンのポート `2376` はホストへ公開しません）。`melon` からは TLS（`DOCKER_HOST=tcp://localhost:2376`、`DOCKER_TLS_VERIFY=1`、`DOCKER_CERT_PATH=/certs/client`）で接続し、クライアント証明書は `dind-certs-client` ボリューム経由で読み取り専用（`:ro`）マウントします。CA 鍵は `dind-certs-ca`・イメージやビルドキャッシュは `dind-data` に永続化します。
-  * 同一ネットワーク名前空間を共有しているため、内側コンテナが `-p 127.0.0.1::<port>` 等で公開したポートに、`melon` から `127.0.0.1:<port>`（および `localhost:<port>`）でそのまま到達できます（証明書の SAN が `localhost` / `127.0.0.1` / `::1` のみのローカルサービスも検証が通ります）。
-  * `docker run -v` や `docker compose` の bind mount を解決できるよう、次の 2 つのパスを `melon` と `dind` の両方に同じパスでマウントしています：
-    * **ワークスペース**: `melon-home` の `orca/workspaces` サブパス（Orca の既定ワークスペース）を `/home/melon/orca/workspaces` に共有
-    * **一時ディレクトリ (`/tmp`)**: `tmpfs` の共有ボリューム `docker-shared-tmp`（`mode=1777`、`nocopy: true`）を両方の `/tmp` に共有（`mktemp -d` で作成した一時ディレクトリをそのまま `-v` で渡せます。`entrypoint.sh` は `Xvfb` 起動前に古い `/tmp/.X99-lock`・`/tmp/.X11-unix/X99` を削除します。なお、`PUID` を変更して作り直す際に旧 UID 所有の Xvfb ロックが共有 `/tmp` に残っていると削除できないため、`PUID` 変更時は一度 `docker compose down` してから起動してください）
-  * **既知の制約・セキュリティ前提**:
-    * `/certs/client` のクライアント鍵を読める `melon` 内のプロセス（エージェント、および Orca ソケット経由の既知制約によりサンドボックス内ワーカーも間接的に）は特権 `dind` デーモン全体の管理権限を持ち、共有ディレクトリ（`orca/workspaces`・`/tmp`）の改変や Docker ホスト（VM 等）への脱出リスクが内在します（公式 `docker:dind` サイドカー構成における既知の前提として許容）。
-    * `/tmp` はディスクではなくメモリ上の `tmpfs` となります（上限は既定でホストメモリの半分）。
-    * 内側コンテナが `root` で作成したファイル・ディレクトリは共有ワークスペースや `/tmp` 上で `root` 所有となり、`root` が作ったディレクトリ内のファイルは `melon` から削除できません。必要に応じて `--user "$(id -u):$(id -g)"`（`PUID`/`PGID` と同じ値）を指定して実行してください。
-* **Nix の `sandbox = false` 設定について**: Docker の既定設定では Nix のビルドサンドボックスに必要な Linux user namespace を作成できないため、Nix 公式 wiki（Nix Installation Guide）が最後の手段として案内している `sandbox = false` を `/etc/nix/nix.conf` に設定しています。
-
----
-
-## 起動手順
-
-### Compose プロジェクト名とリソース名
-
-`compose.yaml` はトップレベルに **`name: melon`** を設定しており、`container_name` は固定していません。他プロジェクトのリソースと衝突しないよう、既定で次の名前が使われます：
-
-* **コンテナ**: `melon-melon-1`・`melon-dind-1`（起動時のみ一時実行されるワンショット初期化サービス `melon-melon-home-init-1` を含む）
-* **ボリューム**: `melon_melon-home`・`melon_melon-nix`・`melon_dind-data`・`melon_dind-certs-ca`・`melon_dind-certs-client`・`melon_docker-shared-tmp`
-* **ネットワーク**: `melon_default`
-
-`-p <別のプロジェクト名>` と `ORCA_PORT` を指定すれば、通常環境と衝突させずに複数セットを並列起動できます。日常の操作はサービス名と `-u melon` を指定して行ってください（例：`docker compose -f compose.yaml exec -u melon melon bash`、`docker exec` でコンテナ名を直接指定する場合は `melon-melon-1` になります）。
+## クイックスタート
 
 ### 1. ビルドと起動
 
-リポジトリルートから実行します。
-ビルドしたイメージには `ghcr.io/et8x8/melon:latest` という名前が付き、`melon` と `melon-home-init` の両方で使います。
-ポートはローカルの Orca デスクトップ（既定 `6768`）と競合しないよう、既定で **`6769`** を使用します（`ORCA_PORT` で変更可能）。
-
-`ORCA_PAIRING_ADDRESS` は接続元の範囲に合わせて指定してください：
-
-* **同じ Mac 内からだけ接続**: `127.0.0.1`（DHCP 変更の影響を受けず最も安定）
-* **同じ LAN 内の別端末からも接続**: `$(scutil --get LocalHostName).local`（Bonjour / mDNS で DHCP 変更に追従）
-* **外出先など別ネットワークからも接続**: Tailscale MagicDNS（`<ホスト名>.<tailnet>.ts.net`）または Tailscale IP
+リポジトリルートで以下を実行します。
 
 ```bash
 ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose up --build -d --wait
 ```
 
-※ `dind` サイドカーも同時に起動・ヘルスチェック完了まで待機するため、単体サービス（`melon` のみ）ではなく全サービスを対象に起動してください。
+`ORCA_PAIRING_ADDRESS` には、ローカルの Orca クライアントからこのホストへ到達できるアドレスを指定します。
 
-### 2. ペアリング URL / コードの確認と接続
+| 接続元の範囲 | `ORCA_PAIRING_ADDRESS` の指定例 |
+|---|---|
+| 同じマシン内からのみ接続 | `127.0.0.1`（既定値） |
+| 同じ LAN 内の別端末からも接続 | ホストの LAN IP、または macOS なら `$(scutil --get LocalHostName).local` |
+| 別ネットワーク（外出先など）からも接続 | Tailscale の IP または MagicDNS（`<ホスト名>.<tailnet>.ts.net`） |
+
+- 既定の待受ポートはローカルの Orca デスクトップ（`6768`）と競合しないよう **`6769`** です（`ORCA_PORT` で変更可能）。
+- 初期化サービス（`melon-home-init`）と `dind` サイドカーの起動完了まで待機するため、`melon` 単体ではなく全サービスを対象に起動してください。
+
+### 2. Orca クライアントからペアリング接続
+
+ログに表示されるペアリング URL／コードを確認します。
 
 ```bash
-docker compose logs -f
+docker compose logs -f melon
 ```
 
-ログに表示されるペアリング URL／コードをローカルの Orca クライアント（**Add remote host → Remote server**）へ入力して接続します。
-コンテナ固有の `ORCA_INSTANCE_ID`（`/home/melon/.config/melon/orca-instance-id`）および `machine-id`（`/home/melon/.config/melon/machine-id`）は永続ボリュームへ保存されるため、コンテナ再起動やイメージ再ビルド後もペアリングと資格情報ストアが維持されます。
+ローカルの Orca クライアントで **Add remote host → Remote server** を開き、表示されたペアリング URL／コードを入力して接続します。
 
----
+ペアリング情報や資格情報は永続ボリューム（`melon-home`）に保存されるため、コンテナの再起動やイメージの再ビルド後も維持されます。
 
 ## 初回セットアップ（Git・認証）
 
-認証情報や `~/.gitconfig` は永続ボリューム `/home/melon` に保存されるため、一度設定すればコンテナ再作成後も維持されます。
+Git 設定や各 CLI の認証情報は永続ボリューム `/home/melon` に保存されるため、一度設定すればコンテナを作り直しても引き継がれます。
 
-### ホスト Mac の Git 設定・`gh` 認証をそのまま引き継ぐ（おすすめ）
+### Git / GitHub CLI の設定
 
-ホスト側から以下を実行すると、ホスト Mac の `git` ユーザー設定と `gh`（GitHub CLI）認証をコンテナ内へ一発でコピーできます。
+ホスト側で既に `git` と `gh` を設定している場合は、以下で設定と認証トークンをコンテナへ引き継げます。
 
 ```bash
-# 1. ホスト Mac の git user.name / user.email をコンテナへコピー
-docker compose -f compose.yaml exec -u melon melon bash -c "
+# ホストの git user.name / user.email をコピー
+docker compose exec -u melon melon bash -c "
   git config --global user.name \"$(git config --global user.name)\"
   git config --global user.email \"$(git config --global user.email)\"
 "
 
-# 2. ホスト Mac の gh 認証トークンをコンテナへ引き渡す（macOS Keychain から安全に転送）
-gh auth token | docker compose -f compose.yaml exec -T -u melon melon gh auth login --with-token
-docker compose -f compose.yaml exec -u melon melon gh auth setup-git
-docker compose -f compose.yaml exec -u melon melon gh auth status
+# ホストの gh 認証トークンを引き渡し、git の認証ヘルパーを設定
+gh auth token | docker compose exec -T -u melon melon gh auth login --with-token
+docker compose exec -u melon melon gh auth setup-git
+docker compose exec -u melon melon gh auth status
 ```
 
-※ 権限を特定リポジトリだけに絞りたい場合は、`gh auth token` の代わりに GitHub の Fine-Grained PAT を `gh auth login --with-token` へ渡してください。
+権限を特定リポジトリに絞りたい場合は、`gh auth token` の代わりに GitHub の Fine-Grained PAT を `gh auth login --with-token` へ渡してください。
 
-### コンテナ内での AI エージェント認証
+### AI エージェント CLI の認証
 
-コンテナ内へ非 root ユーザー `melon` でシェルに入り、利用する AI エージェント CLI の認証を行います（エントリポイントが UID/GID 調整のため初期ユーザー `root` で起動するため、`docker compose exec` 時は `-u melon` を指定してください）。
+OAuth / ログイン方式を使う場合は、コンテナ内に `melon` ユーザーで入り、利用する CLI でログインします。
 
 ```bash
-docker compose -f compose.yaml exec -u melon melon bash
+docker compose exec -u melon melon bash
 ```
 
-コンテナ内で以下を実行します：
-
 ```bash
-# 各 CLI の認証（OAuth / ログイン方式を使う場合）
 claude login
 codex login
-agy auth login   # 必要に応じて
+agy auth login
 ```
 
-API キー方式で使う場合は、ホスト側の環境変数（`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GH_TOKEN`）を `docker compose` 起動時に渡すこともできます。
+API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GH_TOKEN` でホストから渡すこともできます。
 
----
+## 設定（環境変数）
 
-## イメージに組み込むソフトウェアの更新
+`compose.yaml` で変更できる環境変数は以下のとおりです。
 
-イメージに組み込むソフトウェアのバージョンを更新するときは、`Dockerfile` で対象ソフトウェアのバージョン指定とインストール手順を一緒に確認・更新します。
-
-Codex、Claude Code は `Dockerfile` で `latest` を指定しています。これらのインストール処理が再実行されるビルドでは、同じ `Dockerfile` でも取得するバージョンが変わることがあります。
-
-| 引数・変数 | 既定値 | 用途 |
+| 環境変数 | 既定値 | 説明 |
 |---|---|---|
-| `ORCA_VERSION` | `v1.4.279` | 取得する Orca `.deb` のリリースタグ |
-| `CODEX_VERSION` | `latest` | 取得する `openai/codex` のリリースタグ（`latest` または `rust-vX.Y.Z`） |
-| `NODE_VERSION` | `26.12.1` | 公式アーカイブから導入する Node.js のバージョン |
-| `NPM_VERSION` | `12.2.2` | Claude Code の導入に使う npm のバージョン |
-| `CLAUDE_CODE_VERSION` | `latest` | `npm install -g` で導入する `@anthropic-ai/claude-code` のバージョン |
+| `ORCA_PAIRING_ADDRESS` | `127.0.0.1` | ペアリング URL に埋め込む接続先アドレス |
+| `ORCA_PORT` | `6769` | ホストへ公開する Orca サーバーのポート番号 |
+| `PUID` / `PGID` | 未指定時は `1001` / `1001` | コンテナ内ユーザー `melon` の UID / GID（`0` は指定不可）。ホストのディレクトリを追加マウントする際などに指定（例: `PUID=$(id -u) PGID=$(id -g)`） |
+| `DIND_VERSION` | `29.10.1` | `dind` サイドカーに使う公式 `docker:<version>-dind` イメージのバージョン |
+| `ANTHROPIC_API_KEY` | （空） | 任意。Claude Code で API キー認証を使う場合に指定 |
+| `OPENAI_API_KEY` | （空） | 任意。Codex CLI で API キー認証を使う場合に指定 |
+| `GH_TOKEN` | （空） | 任意。GitHub CLI のトークンを環境変数で渡す場合に指定 |
 
-## Compose 変数
+## よく使う操作
 
-| 変数 | 既定値 | 用途 |
-|---|---|---|
-| `DIND_VERSION` | `29.10.1` | `dind` サイドカーに使う公式 `docker:<version>-dind` イメージのバージョン（Compose 変数） |
-| `PUID` / `PGID` | 未指定時は `melon` の既定値（`1001` / `1001`） | ホスト側マウントディレクトリに合わせて起動時に `melon` ユーザーの UID/GID をマッピングする環境変数（例：`PUID=$(id -u) PGID=$(id -g)`、`0` は指定不可） |
+```bash
+# コンテナ内でシェルを開く（必ず -u melon を指定）
+docker compose exec -u melon melon bash
+
+# Orca サーバーのログを確認する
+docker compose logs -f melon
+
+# イメージを再ビルドして反映する
+docker compose up --build -d --wait
+
+# コンテナを停止・削除する（永続ボリュームのデータは残る）
+docker compose down
+
+# 永続ボリュームを含めて完全に初期化する（ワークスペースや認証情報もすべて削除されます）
+docker compose down -v
+```
+
+### 複数環境の並列起動
+
+`compose.yaml` の既定プロジェクト名は `melon` です。`-p` で別プロジェクト名を指定し、`ORCA_PORT` を分ければ複数セットを並列起動できます。
+
+```bash
+ORCA_PORT=6770 ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose -p melon-sub up -d --wait
+```
+
+## 運用上の注意点
+
+- **`docker compose exec` には `-u melon` を付ける**
+  - コンテナのエントリポイントは起動時の初期化のため `root` で起動してから `melon` へ権限を落とします。`docker compose exec` で `-u melon` を省略すると `root` ユーザーで実行されてしまうため、日常の操作では `-u melon` を指定してください。
+- **Docker in Docker（`dind`）の制約**
+  - `melon` 内の `docker` / `docker compose` はサイドカーの `dind` へ自動接続されます。ネットワーク名前空間を共有しているため、内側コンテナが `127.0.0.1` に公開したポートへ `melon` 内から `127.0.0.1:<port>`（`localhost:<port>`）で直接アクセスできます。
+  - `docker run -v` や `docker compose` のバインドマウントで `melon` と内側コンテナが共有できるパスは **`/home/melon/orca/workspaces`**（Orca の既定ワークスペース）と **`/tmp`** の 2 か所のみです。それ以外のパスを指定しても `dind` 側からは参照できません。
+  - `/tmp` はメモリ上の `tmpfs`（上限は既定でホストメモリの半分）として共有されるため、大容量ファイルの配置には注意してください。
+  - 内側コンテナが `root` 権限でワークスペースや `/tmp` に作成したファイルは、`melon` ユーザーから削除できない場合があります。必要に応じて `--user "$(id -u):$(id -g)"` を指定して実行してください。
+  - `dind` は特権コンテナで動作し、`melon` 内のプロセス（AI エージェント等）は `dind` デーモンを操作できます。ホスト OS との隔離境界は Docker 実行環境（VM 等）に依存する前提で運用してください。
+- **`PUID` / `PGID` を変更するときは一度 `docker compose down` する**
+  - 既存の永続ボリューム（`/home/melon`・`/nix`）の所有権は起動時に自動で付け替えられます（配下にバインドマウントしたホストのディレクトリは対象外）。ただし共有 `/tmp` に旧 UID 所有の一時ファイルが残るのを防ぐため、`PUID` / `PGID` を変更する場合は `docker compose down` してから起動し直してください。
+- **同一ボリュームの重複起動は不可**
+  - 1 つの `melon-home` ボリュームを同時に使用できる `melon` コンテナは 1 つだけです。同じボリュームに対して 2 つ目を起動しようとするとエラーで終了します。
