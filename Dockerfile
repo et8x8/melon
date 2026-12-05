@@ -22,10 +22,17 @@ FROM ubuntu:${UBUNTU_VERSION} AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# タイムゾーン: 既定は日本時間（Asia/Tokyo）。
+# システム全体の既定として /etc/localtime と /etc/timezone を下の apt レイヤーで設定し、
+# TZ でも同じ値を明示する。実行時は環境変数 TZ（例: docker run -e TZ=UTC、compose の
+# environment）で上書きできる。TZ を参照しないプログラムは /etc/localtime（Asia/Tokyo）に従う。
+ENV TZ=Asia/Tokyo
+
 ARG TARGETARCH
 
 # システムパッケージ:
 #   - 一般的なランタイムツール
+#   - tzdata（タイムゾーンデータ。インストール後に /etc/localtime と /etc/timezone を TZ に合わせる）
 #   - Orca に必要な Electron/Chromium の共有ライブラリ
 RUN apt-get -o Acquire::Retries=3 update && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     bash \
@@ -51,6 +58,7 @@ RUN apt-get -o Acquire::Retries=3 update && apt-get -o Acquire::Retries=3 instal
     ripgrep \
     tar \
     tmux \
+    tzdata \
     unzip \
     wget \
     xvfb \
@@ -82,6 +90,9 @@ RUN apt-get -o Acquire::Retries=3 update && apt-get -o Acquire::Retries=3 instal
     libxrender1 \
     libxss1 \
     libxtst6 \
+    && test -f "/usr/share/zoneinfo/${TZ}" \
+    && ln -sfn "/usr/share/zoneinfo/${TZ}" /etc/localtime \
+    && printf '%s\n' "${TZ}" > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
 
 # 非 root の実行ユーザー `melon` と、devbox 用のシングルユーザー Nix ディレクトリ。
