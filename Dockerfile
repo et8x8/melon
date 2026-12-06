@@ -250,6 +250,27 @@ RUN set -eux; \
     chmod -R a+rX /opt/agents; \
     codex --version
 
+# OpenCode（公式手順: npm install -g @opencode/cli。OpenCode 2 系のパッケージで、
+# `opencode` と、Orca が OpenCode 2 の起動に使う `opencode2` の 2 つのコマンドを提供する）
+#   https://opencode.ai/v2/docs
+# 本パッケージの postinstall は実行環境（OS・アーキテクチャ・libc、x64 では AVX2 の有無）に
+# 合ったネイティブバイナリを bin/opencode.exe に配置するため、`allow-scripts` で許可している。
+# 配置後のコマンドはネイティブバイナリそのもので、プラットフォーム別パッケージ
+# （node_modules/@opencode/cli-*。使われない musl 版なども含む）は実行時に不要なため削除する。
+ARG OPENCODE_VERSION=2.4.5
+RUN set -eux; \
+    NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
+      --allow-scripts=@opencode/cli \
+      "@opencode/cli@${OPENCODE_VERSION}"; \
+    npm cache clean --force; \
+    rm -rf /opt/agents/npm-global/lib/node_modules/@opencode/cli/node_modules; \
+    chmod -R a+rX /opt/agents; \
+    ln -sfn /opt/agents/npm-global/bin/opencode /usr/local/bin/opencode; \
+    ln -sfn /opt/agents/npm-global/bin/opencode2 /usr/local/bin/opencode2; \
+    test "$(HOME=/tmp/opencode-build-home opencode --version)" = "opencode v${OPENCODE_VERSION}"; \
+    test "$(HOME=/tmp/opencode-build-home opencode2 --version)" = "opencode v${OPENCODE_VERSION}"; \
+    rm -rf /tmp/opencode-build-home
+
 # /home/melon ボリューム上に保持する machine-id。apt レイヤー（dbus）がランダムな
 # /etc/machine-id をイメージ内に焼き込むため、そのレイヤーを再ビルドするたびに値が変わっていた。
 # Orca（orcad）はデータルート（/home/melon/.config/orca）のインスタンスロックに machine-id を
