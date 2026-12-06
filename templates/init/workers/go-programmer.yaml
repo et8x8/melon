@@ -1,0 +1,46 @@
+---
+id: go-programmer
+kind: worker
+name: Go プログラマー
+description: Go の実装・修正を担当するワーカー。worktree 内の Go ソースと go.mod/go.sum だけを変更できる
+tags: [go, implement]
+---
+agent: agents/coder            # agents/coder.yaml の候補を優先順に試す（利用できなければ次の候補へ切り替える）
+
+prompts:                       # 指定順に連結して最終プロンプトを合成する（選ばれた候補の prompts は末尾に連結される）
+  - prompts/common.md
+  - prompts/go-programmer.md
+
+sandbox:                       # nono に渡す隔離ルール（macOS / Linux 共通の記述）
+  read_allow:
+    - "${WORKTREE}"
+    - "${GOROOT:-/usr/local/go}"
+    - "/nix/store"             # devbox / Nix で入れた Go ツールチェーン（存在しないパスは自動で除外）
+  write_allow:
+    - "${WORKTREE}"
+    - "${RUN_STATE_DIR}/go/cache"
+    - "${RUN_STATE_DIR}/go/mod"
+  # Go のキャッシュは実行専用のディレクトリにする（ホストのキャッシュを書き換えて、後でサンドボックス外のビルドに影響しないように）
+  env:
+    GOCACHE: "${RUN_STATE_DIR}/go/cache"
+    GOMODCACHE: "${RUN_STATE_DIR}/go/mod"
+    GOFLAGS: "-modcacherw"
+  network_allow_domains:       # 記載ドメイン以外は遮断（エージェント CLI 自体の通信先は config.yaml で追加）
+    - proxy.golang.org
+    - sum.golang.org
+  secrets_proxy: true          # nono のファントムトークンで API キーを隠蔽する（config.yaml の credentials を使う）
+
+command_policy:                # PATH ラッパー（shim）で CLI 非依存に遮断する
+  deny_commands:
+    - "git push"
+    - "git reset --hard"
+    - "git rebase"
+    - "rm -rf"
+
+allowed_diff_paths:            # 変更を許可するパス（glob）。範囲外の変更は完了時に機械検出する
+  - "**/*.go"
+  - "go.mod"
+  - "go.sum"
+  - "**/testdata/**"
+
+outputs: {}                    # 戻り値なし

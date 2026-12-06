@@ -1,0 +1,85 @@
+---
+id: auto-loop
+kind: workflow
+name: 自動改善ループ（人間承認なし）
+description: 人間の承認を挟まず、機械検証と独立レビューを通過するまで実装を差し戻し、通過したら PR を作成して任意で自動マージを予約する
+tags: [go, implement, review, pr, automation]
+inputs: [project, task_spec, pr_title, auto_merge]
+outputs: [pr_url]
+---
+max_steps: 40
+
+# このワークフローで使うセッションの実体（呼び出す steps/ が要求するセッションをすべて提供する）
+sessions:
+  implementer:
+    worker: go-programmer
+    max_retries: 3             # implement-go の中での差し戻し上限（fix での再利用も数える）
+  inspector:
+    worker: code-inspector
+  reviewer:
+    worker: reviewer
+
+workspace:
+  project: "${inputs.project}"
+
+inputs:
+  project:
+    required: true
+    description: 対象プロジェクト ID
+  task_spec:
+    required: true
+    description: 実装してほしい内容
+  pr_title:
+    required: true
+    description: PR のタイトル
+  auto_merge:
+    type: boolean
+    default: false
+    description: CI 通過後の自動マージを予約するか（gh pr merge --auto）
+
+outputs:
+  pr_url: "${steps.publish.outputs.pr_url}"
+
+steps:
+  - id: implement
+    type: step
+    uses: steps/implement-go
+    max_retries: 3
+    with:
+      task_spec: "${inputs.task_spec}"
+      review_feedback: "${coalesce(steps.review.outputs.summary, '')}"
+      commit_message: "${inputs.pr_title}"
+    on_success: { next: review }
+    on_failure: { finish: failure }
+
+  - id: review
+    type: step
+    uses: steps/code-review
+    with:
+      base_ref: "${run.base_commit}"  # 実行開始時点からの差分をレビューする
+    transitions:
+      - when: "outputs.approved == true && outputs.no_duplicate_logic == true"
+        next: publish
+      - when: "status == 'success'"
+        next: implement
+      - default:
+        finish: failure
+
+  - id: publish
+    type: step
+    uses: steps/publish-pr
+    with:
+      commit_sha: "${steps.implement.outputs.commit_sha}"   # レビュー・承認したコミットだけを push する
+      title: "${inputs.pr_title}"
+      body: "${steps.review.outputs.summary}"
+    on_success: { next: merge }
+    on_failure: { finish: failure }
+
+  - id: merge
+    type: command
+    when: "${inputs.auto_merge}"
+    env:
+      PR_URL: "${steps.publish.outputs.pr_url}"
+    cmd: 'gh pr merge --auto --squash "$PR_URL"'
+    on_success: { finish: success }
+    on_failure: { finish: failure }

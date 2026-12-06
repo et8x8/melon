@@ -1,0 +1,52 @@
+---
+id: code-review
+kind: step
+name: 独立検査・レビューステップ
+description: 実装とは別のモデルで、観点を指定したコード検査と差分レビューを並列に行い、判定結果を返す
+tags: [review, inspect]
+inputs: [focus, base_ref]
+outputs: [no_duplicate_logic, matching_function_count, approved, summary]
+---
+max_steps: 5
+
+# 呼び出し元のワークフローに要求するセッション
+sessions:
+  - inspector
+  - reviewer
+
+inputs:
+  focus:
+    default: "重複処理が無いこと、および公開関数の数を確認してください。"
+    description: コード検査の観点
+  base_ref:
+    default: "origin/HEAD"
+    description: レビュー対象の差分の基点
+
+outputs:
+  no_duplicate_logic: "${steps.inspect.outputs.no_duplicate_logic}"
+  matching_function_count: "${steps.inspect.outputs.matching_function_count}"
+  approved: "${steps.review.outputs.approved}"
+  summary: |
+    ## コード検査
+    ${coalesce(steps.inspect.outputs.summary, steps.inspect.errors, '（結果なし）')}
+
+    ## レビュー指摘
+    ${coalesce(steps.review.outputs.findings, steps.review.errors, '（結果なし）')}
+
+steps:
+  - id: checks
+    type: group
+    execution: parallel
+    steps:
+      - id: inspect
+        type: worker
+        session: inspector
+        prompt: "${inputs.focus}"
+      - id: review
+        type: worker
+        session: reviewer
+        prompt: |
+          `git diff ${inputs.base_ref}...HEAD` の変更をレビューしてください。
+    on_all_succeeded: { finish: success }
+    on_some_succeeded: { finish: failure }
+    on_all_failed: { finish: failure }

@@ -1,0 +1,38 @@
+---
+id: code-inspector
+kind: worker
+name: コード検査ワーカー (Codex)
+description: 指定観点でコードを検査し、構造化された判定結果（真偽値・数値・要約）を返す読み取り専用ワーカー
+tags: [review, inspect, codex, readonly]
+outputs: [no_duplicate_logic, matching_function_count, summary]
+---
+agent:
+  cli: codex
+  effort: high
+
+prompts:
+  - prompts/common.md
+  - prompts/code-inspector.md
+  - prompts/codex-style.md
+
+sandbox:
+  read_allow: ["${WORKTREE}"]
+  write_allow: []              # 読み取り専用（戻り値の出力先だけはランタイムが許可する）
+  network_allow_domains: []    # CLI 自体の通信先以外は遮断
+  secrets_proxy: true
+
+command_policy:
+  deny_commands: ["git push", "git commit", "rm"]
+
+allowed_diff_paths: []         # いかなるファイル変更も許可しない
+
+outputs:
+  no_duplicate_logic:
+    type: boolean
+    description: 重複処理が存在しないこと
+  matching_function_count:
+    type: number
+    description: 指定条件に一致する関数の数
+  summary:
+    type: string
+    description: 検査結果の要約と指摘箇所（ファイルパス:行番号）

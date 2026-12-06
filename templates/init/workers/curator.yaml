@@ -1,0 +1,41 @@
+---
+id: curator
+kind: worker
+name: キュレーター (Claude)
+description: knowledge/raw/ の生の学びを重複排除・体系化して knowledge/curated/ に統合し、ワーカー・ワークフローの改善案を提案する
+tags: [knowledge, curate, claude]
+outputs: [curated_files, proposals, archived_count]
+---
+agent:
+  cli: claude
+  model: claude-sonnet-5-5
+  effort: medium
+
+prompts:
+  - prompts/common.md
+  - prompts/curator.md
+  - prompts/claude-style.md
+
+sandbox:
+  # 管理リポジトリ全体を読めるが、書き込みは knowledge/ 配下だけ
+  read_allow: ["${CONTROL_REPO}"]
+  write_allow: ["${CONTROL_REPO}/knowledge"]
+  network_allow_domains: []
+  secrets_proxy: true
+
+command_policy:
+  deny_commands: ["git push", "git commit", "git reset --hard", "rm -rf"]
+
+allowed_diff_paths:
+  - "knowledge/**"
+
+outputs:
+  curated_files:
+    type: array
+    description: 追記・更新した knowledge/curated/ のファイル
+  proposals:
+    type: array
+    description: 作成した改善案（knowledge/proposals/ のファイル）
+  archived_count:
+    type: integer
+    description: knowledge/raw/archive/ へ移動した生の学びの件数

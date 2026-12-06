@@ -1,0 +1,210 @@
+---
+id: implement-go
+kind: step
+name: Go 実装・品質検証ステップ
+description: Go の実装後に fmt・lint・test を機械検証し、NG なら検証エラー付きで同じワーカーへ差し戻し、通過したらローカル commit する
+tags: [go, implement, lint, test]
+inputs: [task_spec, review_feedback, commit_message]
+outputs: [commit_sha]
+---
+max_steps: 40                  # このファイル内での最大実行ステップ数（超過時は強制的に失敗終了）。差し戻し 3 回で 36 ステップ
+
+# 呼び出し元のワークフローに要求するセッション（ワーカー・モデル・差し戻し上限はワークフローの sessions で決まる）
+sessions:
+  - implementer
+
+inputs:
+  task_spec:
+    required: true
+    description: 実装してほしい内容
+  review_feedback:
+    default: ""
+    description: 前回のレビューで差し戻された指摘（初回は空）
+  commit_message:
+    default: "AI エージェントによる実装"
+    description: ローカル commit のメッセージ
+
+outputs:
+  commit_sha: "${steps.head.stdout}"
+
+steps:
+  - id: implement
+    type: worker
+    session: implementer       # 差し戻し上限はワークフローの sessions.implementer.max_retries（fix での再利用も数える）
+    prompt: |
+      ${inputs.task_spec}
+
+      ${inputs.review_feedback}
+    on_success: { next: format }
+    on_failure: { finish: failure }
+
+  - id: format
+    type: command
+    cmd: "gofmt -l -w ."
+    # ワーカーが書いたコードを扱うコマンドは nono のサンドボックス内で、秘密情報を含まない環境変数だけで実行する。
+    # 整形は worktree への書き込みが必要（gofmt はコードを実行しないので通信は不要）
+    sandbox:
+      read_allow:
+        - "${GOROOT:-/usr/local/go}"
+        - "/nix/store"                    # devbox / Nix で入れた Go ツールチェーン（存在しないパスは自動で除外）
+      write_allow:
+        - "${WORKTREE}"
+    on_success: { next: freeze_copy }
+    on_failure: { next: maybe_compact }
+
+  # 検証候補を固定する: 整形後の worktree を、ワーカーが書き込めない実行専用ディレクトリへ複製する。
+  # vet・test・コミット作成はこの複製に対して行い、取り込み時は worktree がこの内容のままかも確かめる
+  # （ワーカーのセッションは再利用のために残るので、検証中や検証後に worktree が書き換えられても影響を受けないように）。
+  # 複製はサンドボックス内（読み取りは worktree だけ）でリンクをたどらずに行い、worktree 外のファイルを取り込まない
+  - id: freeze_copy
+    type: command
+    env:
+      CANDIDATE: "${run.state_dir}/candidate"
+    cmd: |
+      set -e
+      find "$CANDIDATE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+      # {} + の形なら、どれかの複製が失敗したときに find も失敗を返す
+      find . -mindepth 1 -maxdepth 1 ! -name .git -exec sh -c 'cp -R -P -p "$@" "$0"/' "$CANDIDATE" {} +
+    sandbox:
+      read_allow:
+        - "${WORKTREE}"
+      write_allow:
+        - "${CANDIDATE}"
+    on_success: { next: freeze }
+    on_failure: { finish: failure }
+
+  # 検証候補（ワーカーもサンドボックス内のコマンドも書き込めない）の署名を保存する
+  - id: freeze
+    type: command
+    env:
+      CANDIDATE: "${run.state_dir}/candidate"
+      SIGNATURES: "${run.state_dir}/candidate.json"
+    # ${run.yesand} は実行中の yesand バイナリの絶対パス（自動でシェルクォートされる）
+    cmd: '${run.yesand} internal snapshot --out "$SIGNATURES" --worktree "$CANDIDATE"'
+    on_success: { next: quality_checks }
+    on_failure: { finish: failure }
+
+  # 入れ子ステップ: lint と test をまとめて並列実行し、集約結果で分岐する
+  - id: quality_checks
+    type: group
+    execution: parallel
+    steps:
+      - id: vet
+        type: command
+        cwd: "${run.state_dir}/candidate"
+        cmd: "go vet ./..."
+        # Go のビルドキャッシュとモジュールキャッシュは実行専用のディレクトリにする
+        # （ワーカーが書いたテストがホストのキャッシュを書き換え、後でサンドボックス外のビルドに影響しないように）
+        env: &go_env
+          CANDIDATE: "${run.state_dir}/candidate"
+          GOCACHE: "${run.state_dir}/go/cache"
+          GOMODCACHE: "${run.state_dir}/go/mod"
+          GOFLAGS: "-modcacherw"
+        # 検証候補は読み取り専用（書き込みはキャッシュと一時領域だけ）
+        sandbox: &go_check_sandbox
+          read_allow:
+            - "${CANDIDATE}"
+            - "${GOROOT:-/usr/local/go}"
+            - "/nix/store"
+          write_allow:
+            - "${GOCACHE}"
+            - "${GOMODCACHE}"
+          network_allow_domains: [proxy.golang.org, sum.golang.org]
+      - id: test
+        type: command
+        cwd: "${run.state_dir}/candidate"
+        cmd: "go test ./..."
+        env: *go_env
+        sandbox: *go_check_sandbox
+    on_all_succeeded: { next: commit_prepare }
+    on_some_succeeded: { next: maybe_compact }   # 一部失敗ならエラーログを渡して修正へ差し戻す
+    on_all_failed: { next: maybe_compact }       # 全滅でも上限内なら修正へ差し戻す（上限超過で失敗終了）
+
+  # 差し戻しの前に、長く放置した会話は引き継ぎメモにまとめて新しい会話にする
+  # （コンテキスト使用率は取得できる CLI だけ。取得できなければ null で、条件は偽になる）
+  - id: maybe_compact
+    type: session
+    session: implementer
+    action: compact
+    when: "sessions.implementer.context_usage_percent >= 70 || sessions.implementer.idle_minutes >= 60"
+    on_success: { next: fix }
+    on_failure: { next: fix }
+
+  - id: fix
+    type: worker
+    session: implementer               # implement と同じセッションに追加指示を送り、差し戻し回数に数える
+    prompt: |
+      ワークフローの機械検証が失敗しました。以下のエラーを修正してください。
+
+      ${coalesce(steps.format.errors, '')}
+      ${coalesce(steps.quality_checks.errors, '')}
+    on_success: { next: format }
+    on_failure: { finish: failure }
+
+  # コミットは 3 段階で作る（git add などは対象リポジトリの設定に従ってコマンドを動かし得るため）
+  #   1. commit_prepare: ランタイムが実行専用の作業用リポジトリを作る（サンドボックス外）
+  #   2. commit: サンドボックス内で、検証候補を作業ツリーとして、作業用リポジトリのオブジェクト置き場と一時インデックスに
+  #      向けてコミットを作る。検証候補と元リポジトリは読み取り専用で、元リポジトリの共有領域には書き込まない
+  #   3. commit_import: 親が元の HEAD で、コミットの内容と実行ビットが検証候補と一致し、worktree が検証候補のままのときだけ、
+  #      作業用リポジトリ側で検証してから元のリポジトリへ取り込む（サンドボックス外）
+  - id: commit_prepare
+    type: command
+    env:
+      SCRATCH: "${run.state_dir}/commit-scratch.git"
+    cmd: |
+      rm -rf "$SCRATCH" && git init -q --bare "$SCRATCH" && mkdir "$SCRATCH/work" || exit 1
+      git -C "$SCRATCH" config uploadpack.allowAnySHA1InWant true || exit 1
+      printf '%s\n' "$(git rev-parse --path-format=absolute --git-common-dir)/objects" > "$SCRATCH/objects/info/alternates" || exit 1
+      git rev-parse HEAD
+    on_failure: { finish: failure }
+
+  - id: commit
+    type: command
+    env:
+      SCRATCH: "${run.state_dir}/commit-scratch.git"
+      CANDIDATE: "${run.state_dir}/candidate"
+      MSG: "${inputs.commit_message}"
+    cmd: |
+      set -e
+      gitdir=$(git rev-parse --absolute-git-dir)
+      objects="$(git rev-parse --path-format=absolute --git-common-dir)/objects"
+      export GIT_DIR="$gitdir"
+      export GIT_INDEX_FILE="$SCRATCH/work/index"
+      export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects"
+      export GIT_OBJECT_DIRECTORY="$SCRATCH/objects"
+      cd "$CANDIDATE"
+      git read-tree HEAD
+      git add -A
+      tree=$(git write-tree)
+      if [ "$tree" = "$(git rev-parse 'HEAD^{tree}')" ]; then echo "コミットする変更がありません" >&2; exit 1; fi
+      git commit-tree "$tree" -p HEAD -m "$MSG"
+    sandbox:
+      read_allow:
+        - "${CANDIDATE}"
+        - "${HOME}/.gitconfig"
+        - "${XDG_CONFIG_HOME:-${HOME}/.config}/git"
+        - "/nix/store"
+      write_allow:
+        - "${SCRATCH}/objects"
+        - "${SCRATCH}/work"
+    on_failure: { finish: failure }
+
+  - id: commit_import
+    type: command
+    env:
+      SCRATCH: "${run.state_dir}/commit-scratch.git"
+      COMMIT: "${steps.commit.stdout}"
+      PARENT: "${steps.commit_prepare.stdout}"
+      CANDIDATE: "${run.state_dir}/candidate"
+      SIGNATURES: "${run.state_dir}/candidate.json"
+      WORKTREE: "${run.worktree}"
+    cmd: |
+      ${run.yesand} internal import-commit --worktree "$WORKTREE" --scratch "$SCRATCH" --commit "$COMMIT" --parent "$PARENT" --candidate "$CANDIDATE" --expect-snapshot "$SIGNATURES"
+    on_success: { next: head }
+    on_failure: { finish: failure }
+
+  - id: head
+    type: command
+    cmd: "git rev-parse HEAD"
+    on_success: { finish: success }
+    on_failure: { finish: failure }

@@ -1,0 +1,93 @@
+---
+id: feature-pr
+kind: workflow
+name: 機能実装 PR ワークフロー
+description: 対象プロジェクトの新しい worktree で Go の実装・機械検証・独立レビューを行い、人間の承認後に PR を作成する
+tags: [go, implement, review, pr]
+inputs: [project, task_spec, commit_message, pr_title, pr_body, require_human_approval]
+outputs: [pr_url, commit_sha]
+---
+model: ""                      # 配下のセッションの既定モデル（空なら sessions、エージェント定義の順に使う）
+effort: ""                     # 配下のセッションの既定 effort
+max_steps: 30                  # ワークフロー全体での最大実行ステップ数（超過時は強制的に失敗終了）
+
+# このワークフローで使うセッションの実体（呼び出す steps/ が要求するセッションをすべて提供する）
+sessions:
+  implementer:
+    worker: go-programmer
+    max_retries: 3             # implement-go の中での差し戻し上限（fix での再利用も数える）
+  inspector:
+    worker: code-inspector
+  reviewer:
+    worker: reviewer
+
+workspace:
+  project: "${inputs.project}" # Orca に登録された Git リポジトリ（ID・canonicalKey・displayName）。実行ごとに新しい worktree を作る
+
+inputs:
+  project:
+    required: true
+    description: 対象プロジェクト（Orca のリポジトリの ID・canonicalKey・displayName。yesand projects list で確認）
+  task_spec:
+    required: true
+    description: 実装してほしい内容
+  commit_message:
+    default: "AI エージェントによる実装"
+    description: ローカル commit のメッセージ
+  pr_title:
+    required: true
+    description: PR のタイトル
+  pr_body:
+    default: ""
+    description: PR の本文
+  require_human_approval:
+    type: boolean
+    default: true
+    description: PR 作成前に人間の承認を挟むか
+
+outputs:
+  pr_url: "${steps.publish.outputs.pr_url}"
+  commit_sha: "${steps.implement.outputs.commit_sha}"
+
+steps:
+  - id: implement
+    type: step
+    uses: steps/implement-go
+    max_retries: 2             # このステップへの差し戻し（再実行）上限
+    with:
+      task_spec: "${inputs.task_spec}"
+      # 2 回目以降はレビューの指摘を渡す（初回は空）
+      review_feedback: "${coalesce(steps.review.outputs.summary, '')}"
+      commit_message: "${inputs.commit_message}"
+    on_success: { next: review }
+    on_failure: { finish: failure }
+
+  - id: review
+    type: step
+    uses: steps/code-review
+    with:
+      base_ref: "${run.base_commit}"  # 実行開始時点からの差分をレビューする
+    transitions:
+      - when: "outputs.no_duplicate_logic == true && outputs.matching_function_count <= 10 && outputs.approved == true"
+        next: approve
+      - when: "status == 'success'"
+        next: implement             # 指摘があれば実装ステップへ差し戻す（上限は implement の max_retries で制御）
+      - default:
+        finish: failure
+
+  - id: approve
+    type: human_approval
+    when: "${inputs.require_human_approval}"
+    message: "実装・検査を通過しました（commit ${steps.implement.outputs.commit_sha}）。PR「${inputs.pr_title}」を作成しますか？"
+    on_success: { next: publish }
+    on_failure: { finish: failure }
+
+  - id: publish
+    type: step
+    uses: steps/publish-pr
+    with:
+      commit_sha: "${steps.implement.outputs.commit_sha}"   # レビュー・承認したコミットだけを push する
+      title: "${inputs.pr_title}"
+      body: "${inputs.pr_body}"
+    on_success: { finish: success }
+    on_failure: { finish: failure }
