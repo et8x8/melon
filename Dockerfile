@@ -250,35 +250,22 @@ RUN set -eux; \
     chmod -R a+rX /opt/agents; \
     codex --version
 
-# OpenCode（OpenCode 2 系。公式 GitHub リリースのビルド済みバイナリを SHA256SUMS で検証して配置する）
+# OpenCode（公式手順: npm install -g @opencode/cli。OpenCode 2 系のパッケージで、
+# `opencode` と、Orca が OpenCode 2 の起動に使う `opencode2` の 2 つのコマンドを提供する。
+# NPM_CONFIG_PREFIX は Claude Code と同じく Node インストール先の外に設定）
 #   https://opencode.ai/v2/docs
-#   https://github.com/anomalyco/opencode/releases
-# 公式インストーラーや npm パッケージ（@opencode/cli）の postinstall は、x64 ではビルドホストの
-# /proc/cpuinfo の AVX2 の有無で配置するバイナリを選ぶ。AVX2 対応ホストでビルドしたイメージが
-# AVX2 非対応の CPU で起動できなくならないよう、amd64 では CPU 機能に依存しない baseline 版を、
-# arm64 では arm64 版を TARGETARCH で明示的に選ぶ（いずれも glibc 版）。
-# `opencode2` は Orca が OpenCode 2 の起動に使うコマンド名で、公式インストーラー・npm パッケージと
-# 同様に同じバイナリを指す。
+# 本パッケージの postinstall は実行環境に合ったネイティブバイナリを選んで配置するため、
+# `allow-scripts` で許可している（公式ドキュメントの bun / pnpm の手順も同じスクリプトを明示的に許可）。
+# 公式のインストール状態を維持するため、インストール後のパッケージ内容には手を加えない。
 ARG OPENCODE_VERSION=2.4.5
 RUN set -eux; \
-    case "${TARGETARCH}" in \
-      amd64) opencode_target=linux-x64-baseline ;; \
-      arm64) opencode_target=linux-arm64 ;; \
-      *) printf 'Unsupported OpenCode architecture: %s\n' "${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    archive="opencode-${opencode_target}.tar.gz"; \
-    release="https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}"; \
-    download_dir="$(mktemp -d)"; \
-    curl -fsSL --retry 3 -o "${download_dir}/${archive}" "${release}/${archive}"; \
-    curl -fsSL --retry 3 -o "${download_dir}/SHA256SUMS" "${release}/SHA256SUMS"; \
-    (cd "${download_dir}" && grep -F "  ${archive}" SHA256SUMS | sha256sum -c -); \
-    mkdir -p /opt/agents/opencode/bin; \
-    tar -xzf "${download_dir}/${archive}" -C /opt/agents/opencode/bin --no-same-owner opencode; \
-    rm -rf "${download_dir}"; \
-    chmod 0755 /opt/agents/opencode/bin/opencode; \
+    NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
+      --allow-scripts=@opencode/cli \
+      "@opencode/cli@${OPENCODE_VERSION}"; \
+    npm cache clean --force; \
     chmod -R a+rX /opt/agents; \
-    ln -sfn /opt/agents/opencode/bin/opencode /usr/local/bin/opencode; \
-    ln -sfn /opt/agents/opencode/bin/opencode /usr/local/bin/opencode2; \
+    ln -sfn /opt/agents/npm-global/bin/opencode /usr/local/bin/opencode; \
+    ln -sfn /opt/agents/npm-global/bin/opencode2 /usr/local/bin/opencode2; \
     test "$(HOME=/tmp/opencode-build-home opencode --version)" = "opencode v${OPENCODE_VERSION}"; \
     test "$(HOME=/tmp/opencode-build-home opencode2 --version)" = "opencode v${OPENCODE_VERSION}"; \
     rm -rf /tmp/opencode-build-home
