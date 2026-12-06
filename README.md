@@ -9,7 +9,7 @@ Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI
 `app` コンテナ（Ubuntu 24.04 ベース、`amd64` / `arm64` 対応、既定タイムゾーンは JST / `Asia/Tokyo`）には以下のツールが入っています。
 
 - **Orca**: リモートサーバー（`orca-ide serve`）
-- **AI エージェント CLI**: Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity CLI（`agy`）
+- **AI エージェント CLI**: Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity CLI（`agy`）、OpenCode（`opencode` / `opencode2`）
 - **コンテナ**: Docker CLI（Buildx / Compose プラグイン付き）。バックエンドは公式 `docker:dind` サイドカー
 - **開発ツール**: Git、`gh`（GitHub CLI）、`devbox`（Nix 込み）、Node.js / npm、Python 3、`ripgrep`（`rg`）、`jq`、`tmux`、`ffmpeg`、`cmake`、`build-essential` ほか
 
@@ -118,9 +118,10 @@ docker compose exec -u melon app bash
 claude login
 codex login
 agy auth login
+opencode auth login
 ```
 
-API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GH_TOKEN` でホストから渡すこともできます。
+API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GH_TOKEN` でホストから渡すこともできます。OpenCode でもプロバイダーの API キーを `opencode auth login` で登録するか、環境変数（`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` など）で指定して利用できます。
 
 ## 設定（環境変数）
 
@@ -132,8 +133,8 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 | `ORCA_PORT` | `6769` | ホストへ公開する Orca サーバーのポート番号 |
 | `PUID` / `PGID` | 未指定時は `1001` / `1001` | コンテナ内ユーザー `melon` の UID / GID（`0` は指定不可）。ホストのディレクトリを追加マウントする際などに指定（例: `PUID=$(id -u) PGID=$(id -g)`） |
 | `DIND_VERSION` | `29.10.1` | `dind` サイドカーに使う公式 `docker:<version>-dind` イメージのバージョン |
-| `ANTHROPIC_API_KEY` | （空） | 任意。Claude Code で API キー認証を使う場合に指定 |
-| `OPENAI_API_KEY` | （空） | 任意。Codex CLI で API キー認証を使う場合に指定 |
+| `ANTHROPIC_API_KEY` | （空） | 任意。Claude Code / OpenCode で Anthropic の API キー認証を使う場合に指定 |
+| `OPENAI_API_KEY` | （空） | 任意。Codex CLI / OpenCode で OpenAI の API キー認証を使う場合に指定 |
 | `GH_TOKEN` | （空） | 任意。GitHub CLI のトークンを環境変数で渡す場合に指定 |
 
 ### タイムゾーン
