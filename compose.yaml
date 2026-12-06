@@ -1,16 +1,16 @@
 # プロジェクト名（コンテナ・ボリューム・ネットワーク名の接頭辞）。-p で上書きできる
 name: melon
 
-# melon と melon-home-init が使うイメージのビルド設定
+# app と app-init が使うイメージのビルド設定
 x-melon-build: &melon-build
   context: .
   dockerfile: Dockerfile
 
 services:
-  # 一度だけ動いて終わる初期化。melon-home に dind と共有するワークスペース（orca/workspaces）を
-  # PUID / PGID の所有で用意し、所有権を合わせる（dind はこのサブパスをマウントするため、無いと起動できない）。
-  # melon が稼働中（ボリュームのロックを持っている）なら、何もせずに成功で終わる
-  melon-home-init:
+  # 一度だけ動いて終わる初期化。home（/home/melon）と nix（/nix）の所有権を PUID / PGID に合わせ、
+  # home に dind と共有するワークスペース（orca/workspaces）を用意する（dind はこのサブパスをマウントするため、無いと起動できない）。
+  # app が稼働中（ボリュームのロックを持っている）なら、何もせずに成功で終わる
+  app-init:
     image: ghcr.io/et8x8/melon:latest
     build: *melon-build
     # エントリポイントの root 段階だけを実行して終わる
@@ -19,14 +19,14 @@ services:
       PUID: ${PUID:-}
       PGID: ${PGID:-}
     volumes:
-      - melon-home:/home/melon
-      - melon-nix:/nix
+      - home:/home/melon
+      - nix:/nix
     network_mode: none
     security_opt:
       - no-new-privileges:true
     restart: "no"
 
-  melon:
+  app:
     image: ghcr.io/et8x8/melon:latest
     build: *melon-build
     init: true
@@ -56,14 +56,14 @@ services:
       DOCKER_CERT_PATH: /certs/client
     volumes:
       # Orca 状態・ペアリング ID・各 CLI 認証情報・ワークスペースを永続化
-      - melon-home:/home/melon
+      - home:/home/melon
       # devbox が取得する Nix ストアを永続化
-      - melon-nix:/nix
+      - nix:/nix
       # dind が生成するクライアント証明書（読み取り専用）
-      - dind-certs-client:/certs/client:ro
+      - dind_certs_client:/certs/client:ro
       # dind と共有する /tmp（mktemp -d で作ったディレクトリを docker run -v にそのまま渡せる）
       - type: volume
-        source: docker-shared-tmp
+        source: docker_shared_tmp
         target: /tmp
         volume:
           nocopy: true
@@ -74,37 +74,37 @@ services:
     restart: unless-stopped
 
   # Docker デーモン（公式 docker:dind イメージ）。公式イメージの要件として特権で動かす。
-  # melon がこのネットワーク名前空間を共有する。Docker の TLS（2376）はホストへ公開しない
+  # app がこのネットワーク名前空間を共有する。Docker の TLS（2376）はホストへ公開しない
   dind:
     image: docker:${DIND_VERSION:-29.10.1}-dind
     depends_on:
-      melon-home-init:
+      app-init:
         condition: service_completed_successfully
-    # melon はこのコンテナとネットワーク名前空間を共有するため、ホスト名も共有する（Orca のサーバー名になる）。
-    # サーバー証明書の SAN には localhost / 127.0.0.1 / ::1 も入る（melon は localhost で接続する）
+    # app はこのコンテナとネットワーク名前空間を共有するため、ホスト名も共有する（Orca のサーバー名になる）。
+    # サーバー証明書の SAN には localhost / 127.0.0.1 / ::1 も入る（app は localhost で接続する）
     hostname: melon
     privileged: true
     ports:
-      # melon（同じネットワーク名前空間）の Orca のポート。
+      # app（同じネットワーク名前空間）の Orca のポート。
       # ローカルの Orca デスクトップ（既定 6768）と競合しないよう既定は 6769
       - "${ORCA_PORT:-6769}:${ORCA_PORT:-6769}"
     environment:
       DOCKER_TLS_CERTDIR: /certs
     volumes:
-      - dind-certs-ca:/certs/ca
-      - dind-certs-client:/certs/client
+      - dind_certs_ca:/certs/ca
+      - dind_certs_client:/certs/client
       # イメージ・ビルドキャッシュ・コンテナを永続化
-      - dind-data:/var/lib/docker
-      # docker run -v などの bind mount を melon と同じパスで解決できるよう、
-      # melon-home のうち Orca の既定のワークスペース（orca/workspaces）だけを同じパスで共有する
+      - dind_data:/var/lib/docker
+      # docker run -v などの bind mount を app と同じパスで解決できるよう、
+      # home のうち Orca の既定のワークスペース（orca/workspaces）だけを同じパスで共有する
       - type: volume
-        source: melon-home
+        source: home
         target: /home/melon/orca/workspaces
         volume:
           subpath: orca/workspaces
-      # melon と共有する /tmp
+      # app と共有する /tmp
       - type: volume
-        source: docker-shared-tmp
+        source: docker_shared_tmp
         target: /tmp
         volume:
           nocopy: true
@@ -128,13 +128,13 @@ services:
     restart: unless-stopped
 
 volumes:
-  melon-home:
-  melon-nix:
-  dind-certs-ca:
-  dind-certs-client:
-  dind-data:
-  # melon と dind が共有する /tmp（メモリ上の tmpfs。誰でも書けて、他人のファイルは消せない 1777）
-  docker-shared-tmp:
+  home:
+  nix:
+  dind_certs_ca:
+  dind_certs_client:
+  dind_data:
+  # app と dind が共有する /tmp（メモリ上の tmpfs。誰でも書けて、他人のファイルは消せない 1777）
+  docker_shared_tmp:
     driver: local
     driver_opts:
       type: tmpfs

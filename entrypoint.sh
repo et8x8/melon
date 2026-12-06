@@ -23,7 +23,7 @@ try_lock_volume() {
 # root ステージ（イメージは root で entrypoint を起動する）: `melon` を PUID / PGID に
 # 対応付け、ボリュームの所有権を合わせてから `melon` に権限を落とし、再びこのスクリプトを
 # `melon` として実行する。
-# --init-only（melon-home-init サービス）が指定された場合は、所有権の修正と共有ワークスペース
+# --init-only（app-init サービス）が指定された場合は、所有権の修正と共有ワークスペース
 # ディレクトリの準備を終えた時点で終了する。
 # ------------------------------------------------------------------------------
 
@@ -84,8 +84,8 @@ root_stage() {
   ensure_dir "${CONFIG_DIR}" "${cur_uid}" "${cur_gid}"
   if ! try_lock_volume; then
     if [ "${init_only}" = 1 ]; then
-      # melon が稼働中（ワークスペースディレクトリは作成済み）のため何もしない
-      echo "melon-home-init: the volume is in use by a running melon; nothing to do"
+      # app が稼働中（ワークスペースディレクトリは作成済み）のため何もしない
+      echo "app-init: the volume is in use by a running app container; nothing to do"
       exit 0
     fi
     fail "Another container is using the volume mounted at ${AGENT_HOME}; stop it first."
