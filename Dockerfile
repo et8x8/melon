@@ -22,11 +22,11 @@ FROM ubuntu:${UBUNTU_VERSION} AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# タイムゾーン: 既定は日本時間（Asia/Tokyo）。
+# タイムゾーン: 既定は UTC。
 # システム全体の既定として /etc/localtime と /etc/timezone を下の apt レイヤーで設定し、
-# TZ でも同じ値を明示する。実行時は環境変数 TZ（例: docker run -e TZ=UTC、compose の
-# environment）で上書きできる。TZ を参照しないプログラムは /etc/localtime（Asia/Tokyo）に従う。
-ENV TZ=Asia/Tokyo
+# TZ でも同じ値を明示する。実行時は環境変数 TZ（例: docker run -e TZ=Asia/Tokyo、compose の
+# environment）で上書きできる。TZ を参照しないプログラムは /etc/localtime（UTC）に従う。
+ENV TZ=UTC
 
 ARG TARGETARCH
 
