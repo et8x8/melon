@@ -1,59 +1,21 @@
 # syntax=docker/dockerfile:1.7
 
-# ==============================================================================
-# ユーザーごとの任意カスタマイズ用 Dockerfile
+# ユーザーごとにパッケージやツールを追加するための Dockerfile です。
+# ベースイメージ（melon-base）は Ubuntu 24.04 です。
+# 変更後は `docker compose build` で再ビルドし、`docker compose up -d` で反映できます。
 #
-# このリポジトリの Dockerfile でビルドしたイメージ（melon-base）をベースに、
-# 自分で使うパッケージやツールを追加するためのファイル。
-# compose.override.yaml の app サービスがこのファイルをビルドして使う
-# （melon-base は compose.override.yaml の build.additional_contexts で渡している）。
-#
-# 変更したら `docker compose build` で再ビルドし、`docker compose up -d` で反映する。
-#
-# ベースイメージの前提（壊さないこと）:
-#   - ベースは `USER root` で終わっている。entrypoint は root で起動し、PUID / PGID の
-#     対応付けのあとで `melon` に権限を落とす。途中で USER を切り替えた場合は、
-#     最後に `USER root` へ戻す。
-#   - ENTRYPOINT ["/usr/local/bin/melon-entrypoint.sh"] を上書きしない
-#     （ENTRYPOINT / CMD をこのファイルに書かない）。
-#   - /home/melon と /nix は実行時に永続ボリュームがマウントされ、このファイルで
-#     そこに置いた内容は新しい環境の初回起動時も含めて見えない（ボリュームは app より先に
-#     起動する app-init がベースイメージの内容で初期化するため）。イメージに入れるツールは
-#     最初から /usr/local/bin や /opt などボリューム外に置く。
-#   - PATH は /usr/local/bin が先頭側、/home/melon/.local/bin などが末尾側。
-#     ENV PATH を書き換える場合はベースの値を残す（例: ENV PATH="/opt/foo/bin:${PATH}"）。
-# ==============================================================================
+# カスタマイズ時のポイント:
+# - 実行時に /home/melon と /nix には永続ボリュームがマウントされるため、
+#   追加ツールは /usr/local/bin や /opt などボリューム外に配置すると実行時にも利用できます。
+# - 起動処理の関係上、最終的な実行ユーザーは USER root のままとし、
+#   既存の ENTRYPOINT や PATH を維持する必要があります
+#   （PATH を追加する場合は `ENV PATH="/opt/foo/bin:${PATH}"` のように既存の値を引き継ぎます）。
 
 FROM melon-base
 
-# ------------------------------------------------------------------------------
-# 記述例（使うときはコメントを外す）
-# ------------------------------------------------------------------------------
-
-# 例 1: apt パッケージを追加する（ベースは Ubuntu 24.04）
-# RUN apt-get -o Acquire::Retries=3 update \
-#     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+# 例: apt パッケージの追加
+# RUN apt-get update \
+#     && apt-get install -y --no-install-recommends \
 #       htop \
 #       vim \
 #     && rm -rf /var/lib/apt/lists/*
-
-# 例 2: 単体バイナリのツールを /usr/local/bin に置く
-# ARG FOO_VERSION=1.2.3
-# RUN set -eux; \
-#     curl -fsSL --retry 3 -o /tmp/foo.tar.gz \
-#       "https://example.com/foo/releases/download/v${FOO_VERSION}/foo-linux-amd64.tar.gz"; \
-#     tar -xzf /tmp/foo.tar.gz -C /usr/local/bin foo; \
-#     rm -f /tmp/foo.tar.gz; \
-#     foo --version
-
-# 例 3: npm のグローバルパッケージを /opt に入れ、/usr/local/bin にリンクする
-# RUN set -eux; \
-#     NPM_CONFIG_PREFIX=/opt/local-npm npm install -g some-cli@1.0.0; \
-#     npm cache clean --force; \
-#     chmod -R a+rX /opt/local-npm; \
-#     ln -sfn /opt/local-npm/bin/some-cli /usr/local/bin/some-cli
-
-# 例 4: リポジトリ直下のファイルをイメージに入れる（ビルドのコンテキストはリポジトリ直下）。
-# .dockerignore で .git と *.md は除外されているため COPY できない。
-# COPY . のようにまとめて入れず、必要なファイルを個別に指定する
-# COPY --chmod=0755 my-script.sh /usr/local/bin/my-script.sh

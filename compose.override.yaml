@@ -1,61 +1,26 @@
-# ==============================================================================
-# ユーザーごとの任意カスタマイズ用 compose ファイル
-#
-# docker compose は compose.yaml と同じディレクトリにあるこのファイルを自動で読み込み、
-# compose.yaml の設定に上書き・追記（マージ）する。compose.yaml 本体を編集せずに、
-# 環境変数・マウント・追加ツールを自分の環境に合わせて変更するためのファイル。
-#
-# 書き方の誤りは `docker compose config --quiet` で確認できる（問題がなければ何も出力しない）。
-# マージ結果は `docker compose config` で表示できるが、環境変数を展開した値（API キーや
-# トークンなど）もそのまま出力されるため、画面共有・ログ・issue などに貼らないよう注意する。
-# このファイルを使わずに起動するには `docker compose -f compose.yaml up -d` のように
-# compose.yaml だけを明示する。
-# ==============================================================================
+# compose.yaml を直接編集せずに、環境変数やボリュームマウントなどを
+# 任意で上書き・追加するための設定ファイルです。
+# 変更後は `docker compose up -d` で反映できます
+# （Dockerfile.local を変更した場合は `docker compose build` が必要です）。
 
 services:
   app:
-    # Dockerfile.local でビルドしたイメージの名前。
-    # compose.yaml の ghcr.io/et8x8/melon:latest（app-init が使うベースイメージ）とは
-    # 別の名前にして、ベースイメージを上書きしないようにしている（同じ名前にすると
-    # 次回のビルドで Dockerfile.local が自分自身をベースにしてしまう）
     image: melon-local:latest
     build:
-      # context は compose.yaml と同じリポジトリ直下（Dockerfile.local から COPY できる範囲）
       context: .
       dockerfile: Dockerfile.local
-      # Dockerfile.local の `FROM melon-base` が指す先。
-      # app-init サービスのイメージ（このリポジトリの Dockerfile でビルドしたもの）を渡す。
-      # docker compose build は app-init を先にビルドしてから app をビルドする
       additional_contexts:
         melon-base: "service:app-init"
 
-    # 追加の環境変数。compose.yaml の app.environment に追記される（同じ名前なら上書き）。
-    # 使うときは `environment:` と必要な行のコメントを外す。
-    # 値に ${VAR:-既定値} と書くと、ホストの環境変数や .env ファイルから値を引き渡せる
+    # 環境変数の上書き・追加例（タイムゾーンの既定値は UTC です）
     # environment:
-    #   # タイムゾーン（イメージの既定は Asia/Tokyo）
-    #   TZ: UTC
-    #   # Git のコミット作者
+    #   TZ: Asia/Tokyo
     #   GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-}
     #   GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-}
-    #   # 自前の API キーなど（値はホスト側の環境変数や .env に置き、ここには直接書かない）。
-    #   # 展開後の値は `docker compose config` の出力に含まれる。書き方の確認だけなら --quiet を付ける
-    #   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
 
-    # 追加のマウント。compose.yaml の app.volumes に追記される（同じマウント先なら上書き）。
-    # 使うときは `volumes:` と必要な行のコメントを外す。
-    # 書式は「ホストのパス:コンテナ内のパス[:ro]」。:ro を付けると読み取り専用になる。
-    # ホストのファイルはホスト側の所有者・権限のままコンテナから見える。コンテナ内の melon
-    # （既定の UID / GID は 1001 / 1001）とホストのユーザーの UID / GID が違うと、
-    # 書き込めないだけでなく、SSH の秘密鍵（権限 600）のように所有者しか読めないファイルは
-    # :ro でも読めない。その場合は .env などで PUID / PGID をホストのユーザーに合わせる
-    # （例: PUID=$(id -u) PGID=$(id -g)。compose.yaml の app.environment を参照）
-    # 注意: /home/melon/orca/workspaces 配下は dind と共有するボリュームなので、
-    # そこへのマウントは dind 側から見えず、docker run -v で渡せない
+    # ボリュームマウントの追加例
+    # ホスト側のファイル権限が合わない場合は、.env などで PUID / PGID をホストユーザーに合わせると解消できます。
+    # /home/melon/orca/workspaces 配下へのマウントは dind 側から参照できません。
     # volumes:
-    #   # ホストの SSH 鍵を読み取り専用で使う
     #   - ~/.ssh:/home/melon/.ssh:ro
-    #   # ホストの Git 設定を読み取り専用で使う
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
-    #   # ホストの作業ディレクトリをマウントする
-    #   - ~/src:/home/melon/src
