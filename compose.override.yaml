@@ -20,7 +20,6 @@ services:
 
     # ボリュームマウントの追加例
     # ホスト側のファイル権限が合わない場合は、.env などで PUID / PGID をホストユーザーに合わせると解消できます。
-    # /home/melon/orca/workspaces 配下へのマウントは dind 側から参照できません。
     # volumes:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro

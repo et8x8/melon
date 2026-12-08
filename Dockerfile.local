@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
+FROM melon-base
+
 # ユーザーごとにパッケージやツールを追加するための Dockerfile です。
 # ベースイメージ（melon-base）は Ubuntu 24.04 です。
 # 変更後は `docker compose build` で再ビルドし、`docker compose up -d` で反映できます。
@@ -7,11 +9,9 @@
 # カスタマイズ時のポイント:
 # - 実行時に /home/melon と /nix には永続ボリュームがマウントされるため、
 #   追加ツールは /usr/local/bin や /opt などボリューム外に配置すると実行時にも利用できます。
-# - 起動処理の関係上、最終的な実行ユーザーは USER root のままとし、
-#   既存の ENTRYPOINT や PATH を維持する必要があります
-#   （PATH を追加する場合は `ENV PATH="/opt/foo/bin:${PATH}"` のように既存の値を引き継ぎます）。
-
-FROM melon-base
+# - 起動処理の関係上、最終的なユーザーは USER root のままとし、
+#   既存の ENTRYPOINT や PATH を変更しないでください。
+#   （PATH を追加する場合は `ENV PATH="/opt/foo/bin:${PATH}"` のように既存の値を引き継ぎます）
 
 # 例: apt パッケージの追加
 # RUN apt-get update \
@@ -19,3 +19,9 @@ FROM melon-base
 #       htop \
 #       vim \
 #     && rm -rf /var/lib/apt/lists/*
+
+# 例: 一般ユーザー（melon）で作業し、最後に USER root へ戻す
+# RUN mkdir -p /opt/local-tools && chown melon:melon /opt/local-tools
+# USER melon
+# RUN echo "ready" > /opt/local-tools/status.txt
+# USER root
