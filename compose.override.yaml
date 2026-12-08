@@ -1,0 +1,25 @@
+# compose.yaml を直接編集せずに、環境変数やボリュームマウントなどを
+# 任意で上書き・追加するための設定ファイルです。
+# 変更後は `docker compose up -d` で反映できます
+# （Dockerfile.local を変更した場合は `docker compose build` が必要です）。
+
+services:
+  app:
+    image: melon-local:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+      additional_contexts:
+        melon-base: "service:app-init"
+
+    # 環境変数の上書き・追加例（タイムゾーンの既定値は UTC です）
+    # environment:
+    #   TZ: Asia/Tokyo
+    #   GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-}
+    #   GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-}
+
+    # ボリュームマウントの追加例
+    # ホスト側のファイル権限が合わない場合は、.env などで PUID / PGID をホストユーザーに合わせると解消できます。
+    # volumes:
+    #   - ~/.ssh:/home/melon/.ssh:ro
+    #   - ~/.gitconfig:/home/melon/.gitconfig:ro

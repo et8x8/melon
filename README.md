@@ -6,7 +6,7 @@ Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI
 
 ## 同梱ツール
 
-`app` コンテナ（Ubuntu 24.04 ベース、`amd64` / `arm64` 対応、既定タイムゾーンは JST / `Asia/Tokyo`）には以下のツールが入っています。
+`app` コンテナ（Ubuntu 24.04 ベース、`amd64` / `arm64` 対応、既定タイムゾーンは UTC）には以下のツールが入っています。
 
 - **Orca**: リモートサーバー（`orca-ide serve`）
 - **AI エージェント CLI**: Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity CLI（`agy`）、OpenCode（`opencode` / `opencode2`）
@@ -139,7 +139,21 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 
 ### タイムゾーン
 
-`app` コンテナのタイムゾーンは既定で JST（`Asia/Tokyo`）です。別のタイムゾーンを使いたい場合は、`compose.yaml`（または `compose.override.yaml`）の `app` サービスの `environment` で環境変数 `TZ`（例: `TZ: UTC`）を指定して上書きできます（`TZ` を参照するコマンド・ランタイムに適用されます）。なお、`dind` サイドカーは UTC のままです。
+`app` コンテナのタイムゾーンは既定で UTC です。別のタイムゾーンを使いたい場合は、`compose.override.yaml` の `app` サービスの `environment` で環境変数 `TZ`（例: `TZ: Asia/Tokyo`）を指定して上書きできます（`TZ` を参照するコマンド・ランタイムに適用されます）。なお、`dind` サイドカーも UTC です。
+
+## カスタマイズ
+
+`compose.yaml` や `Dockerfile` 本体を編集せずに、以下のファイルで設定やイメージを任意に上書き・カスタマイズできます。
+
+- `compose.override.yaml`: 環境変数やボリュームマウントなどの設定を上書き・追加します（`docker compose` 実行時に自動で読み込まれます）。
+- `Dockerfile.local`: ベースイメージに任意のパッケージやツールを追加します。
+
+変更を反映するには、リポジトリルートでビルドして起動します。
+
+```bash
+docker compose build
+docker compose up -d --wait
+```
 
 ## よく使う操作
 
