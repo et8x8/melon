@@ -1,0 +1,56 @@
+# syntax=docker/dockerfile:1.7
+
+# ==============================================================================
+# ユーザーごとの任意カスタマイズ用 Dockerfile
+#
+# このリポジトリの Dockerfile でビルドしたイメージ（melon-base）をベースに、
+# 自分で使うパッケージやツールを追加するためのファイル。
+# compose.override.yaml の app サービスがこのファイルをビルドして使う
+# （melon-base は compose.override.yaml の build.additional_contexts で渡している）。
+#
+# 変更したら `docker compose build` で再ビルドし、`docker compose up -d` で反映する。
+#
+# ベースイメージの前提（壊さないこと）:
+#   - ベースは `USER root` で終わっている。entrypoint は root で起動し、PUID / PGID の
+#     対応付けのあとで `melon` に権限を落とす。途中で USER を切り替えた場合は、
+#     最後に `USER root` へ戻す。
+#   - ENTRYPOINT ["/usr/local/bin/melon-entrypoint.sh"] を上書きしない
+#     （ENTRYPOINT / CMD をこのファイルに書かない）。
+#   - /home/melon と /nix は実行時に永続ボリュームがマウントされ、イメージ側の内容は
+#     見えなくなる（ボリュームが空のときの初回を除く）。イメージに入れるツールは
+#     /usr/local/bin や /opt などボリューム外に置く。
+#   - PATH は /usr/local/bin が先頭側、/home/melon/.local/bin などが末尾側。
+#     ENV PATH を書き換える場合はベースの値を残す（例: ENV PATH="/opt/foo/bin:${PATH}"）。
+# ==============================================================================
+
+FROM melon-base
+
+# ------------------------------------------------------------------------------
+# 記述例（使うときはコメントを外す）
+# ------------------------------------------------------------------------------
+
+# 例 1: apt パッケージを追加する（ベースは Ubuntu 24.04）
+# RUN apt-get -o Acquire::Retries=3 update \
+#     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+#       htop \
+#       vim \
+#     && rm -rf /var/lib/apt/lists/*
+
+# 例 2: 単体バイナリのツールを /usr/local/bin に置く
+# ARG FOO_VERSION=1.2.3
+# RUN set -eux; \
+#     curl -fsSL --retry 3 -o /tmp/foo.tar.gz \
+#       "https://example.com/foo/releases/download/v${FOO_VERSION}/foo-linux-amd64.tar.gz"; \
+#     tar -xzf /tmp/foo.tar.gz -C /usr/local/bin foo; \
+#     rm -f /tmp/foo.tar.gz; \
+#     foo --version
+
+# 例 3: npm のグローバルパッケージを /opt に入れ、/usr/local/bin にリンクする
+# RUN set -eux; \
+#     NPM_CONFIG_PREFIX=/opt/local-npm npm install -g some-cli@1.0.0; \
+#     npm cache clean --force; \
+#     chmod -R a+rX /opt/local-npm; \
+#     ln -sfn /opt/local-npm/bin/some-cli /usr/local/bin/some-cli
+
+# 例 4: リポジトリ直下のファイルをイメージに入れる（ビルドのコンテキストはリポジトリ直下）
+# COPY --chmod=0755 my-script.sh /usr/local/bin/my-script.sh
