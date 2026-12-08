@@ -29,6 +29,8 @@ Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI
 | `app-init` | `melon-app-init-1` | 起動時に一度だけ動いて終わる初期化（`/home/melon` と `/nix` の所有権の調整、`dind` と共有するワークスペースの用意） |
 | `dind` | `melon-dind-1` | `app` 内の `docker` コマンドの接続先となる Docker デーモン（公式 `docker:dind` イメージ） |
 
+`docker compose` は同じディレクトリにある `compose.override.yaml` を自動で読み込みます。既定では `app` は `Dockerfile.local` から `melon-local:latest` としてビルドされ、本リポジトリの `Dockerfile` でビルドされるベースイメージ（`ghcr.io/et8x8/melon:latest`）は `app-init` が利用します。
+
 | ボリューム | 実際のボリューム名 | 内容 |
 |---|---|---|
 | `home` | `melon_home` | `app` の `/home/melon`（Orca の状態・ペアリング情報・各 CLI の認証情報・ワークスペース） |
@@ -58,6 +60,7 @@ ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose up --build -d --wait
 
 - 既定の待受ポートはローカルの Orca デスクトップ（`6768`）と競合しないよう **`6769`** です（`ORCA_PORT` で変更可能）。
 - 初期化サービス（`app-init`）と `dind` サイドカーの起動完了まで待機するため、`app` 単体ではなく全サービスを対象に起動してください。
+- 既定では `compose.override.yaml` が自動で読み込まれ、`app` は `Dockerfile.local` からローカルビルド（`melon-local:latest`）されるため、初回起動時や更新時は `--build`（または事前の `docker compose build`）が必要です。`compose.override.yaml` を使わずに `compose.yaml` の標準構成だけで起動したい場合は、`docker compose -f compose.yaml up -d --wait` のように `-f compose.yaml` を明示してください。
 
 ### 2. Orca クライアントからペアリング接続
 
@@ -140,6 +143,49 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 ### タイムゾーン
 
 `app` コンテナのタイムゾーンは既定で JST（`Asia/Tokyo`）です。別のタイムゾーンを使いたい場合は、`compose.yaml`（または `compose.override.yaml`）の `app` サービスの `environment` で環境変数 `TZ`（例: `TZ: UTC`）を指定して上書きできます（`TZ` を参照するコマンド・ランタイムに適用されます）。なお、`dind` サイドカーは UTC のままです。
+
+## カスタマイズ
+
+`compose.yaml` や `Dockerfile` 本体を編集せずに、ユーザーごとの環境変数・ボリュームマウント・追加ツールを設定できるよう、`compose.override.yaml` と `Dockerfile.local` を用意しています。
+
+`docker compose` は `compose.override.yaml` を自動で読み込み、`app` サービスを `Dockerfile.local` から `melon-local:latest` としてビルドします（`Dockerfile.local` は `additional_contexts` 経由で `app-init` のベースイメージ `ghcr.io/et8x8/melon:latest` を参照します）。そのため、既定では `app` のローカルビルドが必要です。
+
+### 環境変数・マウント・追加ツールの反映手順
+
+1. 必要に応じて以下のファイルを編集します（ファイル内にコメントアウトされた記述例があります）。
+   - `compose.override.yaml`: `services.app` の `environment` や `volumes` を追記・上書きする
+   - `Dockerfile.local`: `apt` パッケージや独自バイナリなどの追加インストール手順を書く
+2. `compose.override.yaml` を編集した場合は、構文に誤りがないか確認します。
+
+   ```bash
+   docker compose config --quiet
+   ```
+
+   問題がなければ何も出力されません。`docker compose config`（`--quiet` なし）は展開済みの環境変数（API キーやトークンなど）もそのまま出力するため、ログや画面共有へ貼り付けないよう注意してください。
+
+3. イメージをビルドしてコンテナへ反映します（`compose.override.yaml` の `environment` / `volumes` のみ変更した場合は `docker compose up -d` だけで反映されます）。
+
+   ```bash
+   docker compose build
+   docker compose up -d
+   ```
+
+### `compose.override.yaml` を使わずに起動する
+
+`compose.override.yaml` を読み込まずに `compose.yaml` の標準構成だけで起動・操作したい場合は、`-f compose.yaml` を明示します。
+
+```bash
+ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose -f compose.yaml up -d --wait
+```
+
+### `Dockerfile.local` の注意点
+
+- **ツールは `/home/melon` と `/nix` の外に配置する**
+  - `/home/melon` と `/nix` は実行時に永続ボリュームがマウントされるため（初回起動時も `app-init` がベースイメージの内容で初期化するため）、`Dockerfile.local` でこれらの配下に配置したファイルは実行時に見えません。追加ツールは `/usr/local/bin` や `/opt` などに配置してください。
+- **`USER root` と `ENTRYPOINT` を維持する**
+  - ベースイメージは `USER root` で終了し、エントリポイントで初期化後に `melon` へ権限を落とす構成です。途中で `USER` を切り替えた場合は最後に `USER root` へ戻し、`ENTRYPOINT` や `CMD` は上書きしないでください。
+- **`PATH` を上書きするときは既存の値を残す**
+  - `ENV PATH` を変更する場合は `ENV PATH="/opt/foo/bin:${PATH}"` のようにベースイメージの `PATH` を引き継いでください。
 
 ## よく使う操作
 
