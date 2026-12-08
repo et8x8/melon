@@ -16,9 +16,10 @@
 #     最後に `USER root` へ戻す。
 #   - ENTRYPOINT ["/usr/local/bin/melon-entrypoint.sh"] を上書きしない
 #     （ENTRYPOINT / CMD をこのファイルに書かない）。
-#   - /home/melon と /nix は実行時に永続ボリュームがマウントされ、イメージ側の内容は
-#     見えなくなる（ボリュームが空のときの初回を除く）。イメージに入れるツールは
-#     /usr/local/bin や /opt などボリューム外に置く。
+#   - /home/melon と /nix は実行時に永続ボリュームがマウントされ、このファイルで
+#     そこに置いた内容は新しい環境の初回起動時も含めて見えない（ボリュームは app より先に
+#     起動する app-init がベースイメージの内容で初期化するため）。イメージに入れるツールは
+#     最初から /usr/local/bin や /opt などボリューム外に置く。
 #   - PATH は /usr/local/bin が先頭側、/home/melon/.local/bin などが末尾側。
 #     ENV PATH を書き換える場合はベースの値を残す（例: ENV PATH="/opt/foo/bin:${PATH}"）。
 # ==============================================================================
@@ -52,5 +53,7 @@ FROM melon-base
 #     chmod -R a+rX /opt/local-npm; \
 #     ln -sfn /opt/local-npm/bin/some-cli /usr/local/bin/some-cli
 
-# 例 4: リポジトリ直下のファイルをイメージに入れる（ビルドのコンテキストはリポジトリ直下）
+# 例 4: リポジトリ直下のファイルをイメージに入れる（ビルドのコンテキストはリポジトリ直下）。
+# .dockerignore で .git と *.md は除外されているため COPY できない。
+# COPY . のようにまとめて入れず、必要なファイルを個別に指定する
 # COPY --chmod=0755 my-script.sh /usr/local/bin/my-script.sh
