@@ -1,9 +1,9 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29.0
 
 FROM melon-base
 
 # ユーザーごとにパッケージやツールを追加するための Dockerfile です。
-# ベースイメージ（melon-base）は Ubuntu 24.04 です。
+# ベースイメージ（melon-base）は Ubuntu 26.04 です。
 # 変更後は `docker compose build` で再ビルドし、`docker compose up -d` で反映できます。
 #
 # カスタマイズ時のポイント:

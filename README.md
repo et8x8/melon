@@ -6,7 +6,7 @@ Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI
 
 ## 同梱ツール
 
-`app` コンテナ（Ubuntu 24.04 ベース、`amd64` / `arm64` 対応、既定タイムゾーンは UTC）には以下のツールが入っています。
+`app` コンテナ（Ubuntu 26.04 ベース、`amd64` / `arm64` 対応、既定タイムゾーンは UTC）には以下のツールが入っています。
 
 - **Orca**: リモートサーバー（`orca-ide serve`）
 - **AI エージェント CLI**: Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity CLI（`agy`）、OpenCode（`opencode` / `opencode2`）

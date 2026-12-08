@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29.0
 
 # ==============================================================================
 # Orca リモートサーバー
@@ -6,17 +6,17 @@
 # 各ツールは公式インストール手順（またはプロジェクト公式コンテナイメージのビルド手順）に
 # 従い、ランタイムイメージへ直接インストールする。
 #
-#   - runtime        : ubuntu:24.04（Orca、各種 CLI、AI エージェント、Nix）
+#   - runtime        : ubuntu:26.04（Orca、各種 CLI、AI エージェント、Nix）
 #
 # レイヤー順序: 重く変更頻度の低い手順（apt、Nix、システムツール）を先に、
 # 更新頻度の高い手順（AI エージェント CLI、最後に entrypoint）を後に配置し、
 # 再ビルド時にキャッシュを最大限再利用できるようにする。
 # ==============================================================================
 
-ARG UBUNTU_VERSION=24.04
+ARG UBUNTU_VERSION=26.04
 
 # ------------------------------------------------------------------------------
-# ランタイムイメージ（Ubuntu 24.04 LTS）
+# ランタイムイメージ（Ubuntu 26.04 LTS）
 # ------------------------------------------------------------------------------
 FROM ubuntu:${UBUNTU_VERSION} AS runtime
 
@@ -170,7 +170,7 @@ RUN set -eux; \
 
 # Orca（公式手順: Debian/Ubuntu で apt により .deb パッケージをインストール）
 #   https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx
-ARG ORCA_VERSION=v1.4.291
+ARG ORCA_VERSION=v1.4.299
 RUN set -eux; \
     orca_deb="orca-ide_${ORCA_VERSION#v}_${TARGETARCH}.deb"; \
     curl -fL --retry 3 -o "/tmp/${orca_deb}" \
@@ -187,8 +187,8 @@ RUN set -eux; \
 # ------------------------------------------------------------------------------
 
 # Claude Code の導入に使用する Node.js と npm を公式配布元から取得する。
-ARG NODE_VERSION=26.12.1
-ARG NPM_VERSION=12.2.2
+ARG NODE_VERSION=26.14.0
+ARG NPM_VERSION=12.2.3
 RUN set -eux; \
     case "${TARGETARCH}" in \
       amd64) node_arch=x64 ;; \
@@ -224,7 +224,7 @@ RUN set -eux; \
 # npm 12 では `allow-scripts` に指定したパッケージのみインストールスクリプトが実行される。
 # 本パッケージの postinstall は bin/claude.exe スタブをネイティブバイナリで置き換えるため、
 # ここで許可している。
-ARG CLAUDE_CODE_VERSION=2.1.332
+ARG CLAUDE_CODE_VERSION=2.1.337
 RUN set -eux; \
     NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
       --allow-scripts=@anthropic-ai/claude-code \
@@ -257,7 +257,7 @@ RUN set -eux; \
 # 本パッケージの postinstall は実行環境に合ったネイティブバイナリを選んで配置するため、
 # `allow-scripts` で許可している（公式ドキュメントの bun / pnpm の手順も同じスクリプトを明示的に許可）。
 # 公式のインストール状態を維持するため、インストール後のパッケージ内容には手を加えない。
-ARG OPENCODE_VERSION=2.4.5
+ARG OPENCODE_VERSION=2.4.6
 RUN set -eux; \
     NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
       --allow-scripts=@opencode/cli \
