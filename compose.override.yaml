@@ -1,4 +1,4 @@
-# compose.yaml を直接編集せずに、環境変数・ボリュームマウント・ポート公開範囲などを
+# compose.yaml を直接編集せずに、環境変数やボリュームマウントなどを
 # 任意で上書き・追加するための設定ファイルです。
 # 変更後は `docker compose up -d` で反映できます
 # （Dockerfile.local を変更した場合は `docker compose build` が必要です）。
@@ -23,8 +23,3 @@ services:
     # volumes:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
-
-  # Orca のポート公開範囲の上書き例（既定値は 127.0.0.1 のみです）
-  # dind:
-  #   ports: !override
-  #     - "0.0.0.0:${ORCA_PORT:-6769}:${ORCA_PORT:-6769}"
