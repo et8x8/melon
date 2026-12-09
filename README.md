@@ -50,13 +50,14 @@ ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose up --build -d --wait
 
 `ORCA_PAIRING_ADDRESS` には、ローカルの Orca クライアントからこのホストへ到達できるアドレスを指定します。
 
-| 接続元の範囲 | `ORCA_PAIRING_ADDRESS` の指定例 |
-|---|---|
-| 同じマシン内からのみ接続 | `127.0.0.1`（既定値） |
-| 同じ LAN 内の別端末からも接続 | ホストの LAN IP、または macOS なら `$(scutil --get LocalHostName).local` |
-| 別ネットワーク（外出先など）からも接続 | Tailscale の IP または MagicDNS（`<ホスト名>.<tailnet>.ts.net`） |
+| 接続元の範囲 | `ORCA_PAIRING_ADDRESS` の指定例 | ホスト側の公開設定（`compose.override.yaml`） |
+|---|---|---|
+| 同じマシン内からのみ接続 | `127.0.0.1`（既定値） | 変更不要（既定で `127.0.0.1` のみに公開） |
+| 同じ LAN 内の別端末からも接続 | ホストの LAN IP、または macOS なら `$(scutil --get LocalHostName).local` | `dind.ports` の公開例のコメントを解除して反映 |
+| 別ネットワーク（外出先など）からも接続 | Tailscale の IP または MagicDNS（`<ホスト名>.<tailnet>.ts.net`） | `dind.ports` の公開例のコメントを解除して反映 |
 
-- 既定の待受ポートはローカルの Orca デスクトップ（`6768`）と競合しないよう **`6769`** です（`ORCA_PORT` で変更可能）。
+- 既定の待受ポートはローカルの Orca デスクトップ（`6768`）と競合しないよう **`6769`** で、既定ではホストの `127.0.0.1`（同一マシン内）のみに公開されます（ポート番号は `ORCA_PORT` で変更可能）。
+- 同じ LAN 内や Tailscale 経由など別端末から接続する場合は、`ORCA_PAIRING_ADDRESS` の指定だけでは到達できないため、`compose.override.yaml` 末尾の `dind.ports` の公開例のコメントを外してから起動（または `docker compose up -d` で反映）してください。
 - 初期化サービス（`app-init`）と `dind` サイドカーの起動完了まで待機するため、`app` 単体ではなく全サービスを対象に起動してください。
 
 ### 2. Orca クライアントからペアリング接続
@@ -130,7 +131,7 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 | 環境変数 | 既定値 | 説明 |
 |---|---|---|
 | `ORCA_PAIRING_ADDRESS` | `127.0.0.1` | ペアリング URL に埋め込む接続先アドレス |
-| `ORCA_PORT` | `6769` | ホストへ公開する Orca サーバーのポート番号 |
+| `ORCA_PORT` | `6769` | ホストへ公開する Orca サーバーのポート番号（既定の公開先は `127.0.0.1` のみ） |
 | `PUID` / `PGID` | 未指定時は `1001` / `1001` | コンテナ内ユーザー `melon` の UID / GID（`0` は指定不可）。ホストのディレクトリを追加マウントする際などに指定（例: `PUID=$(id -u) PGID=$(id -g)`） |
 | `DIND_VERSION` | `29.10.1` | `dind` サイドカーに使う公式 `docker:<version>-dind` イメージのバージョン |
 | `ANTHROPIC_API_KEY` | （空） | 任意。Claude Code / OpenCode で Anthropic の API キー認証を使う場合に指定 |
@@ -145,7 +146,7 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 
 `compose.yaml` や `Dockerfile` 本体を編集せずに、以下のファイルで設定やイメージを任意に上書き・カスタマイズできます。
 
-- `compose.override.yaml`: 環境変数やボリュームマウントなどの設定を上書き・追加します（`docker compose` 実行時に自動で読み込まれます）。
+- `compose.override.yaml`: 環境変数・ボリュームマウント・ポート公開範囲などの設定を上書き・追加します（`docker compose` 実行時に自動で読み込まれます）。別端末から接続するためにポート公開範囲を広げる場合は、ファイル末尾の `dind.ports` の例のコメントを外して `docker compose up -d` で反映します。
 - `Dockerfile.local`: ベースイメージに任意のパッケージやツールを追加します。
 
 変更を反映するには、リポジトリルートでビルドして起動します。
