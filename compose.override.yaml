@@ -23,3 +23,8 @@ services:
     # volumes:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
+
+  # Orca のポートをすべてのインターフェース（0.0.0.0）で公開する例
+  # dind:
+  #   ports: !override
+  #     - "0.0.0.0:${ORCA_PORT:-6769}:${ORCA_PORT:-6769}"

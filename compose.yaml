@@ -87,7 +87,7 @@ services:
     ports:
       # app（同じネットワーク名前空間）の Orca のポート。
       # ローカルの Orca デスクトップ（既定 6768）と競合しないよう既定は 6769
-      - "${ORCA_PORT:-6769}:${ORCA_PORT:-6769}"
+      - "127.0.0.1:${ORCA_PORT:-6769}:${ORCA_PORT:-6769}"
     environment:
       DOCKER_TLS_CERTDIR: /certs
     volumes:
