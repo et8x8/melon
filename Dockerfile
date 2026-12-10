@@ -170,7 +170,7 @@ RUN set -eux; \
 
 # Orca（公式手順: Debian/Ubuntu で apt により .deb パッケージをインストール）
 #   https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx
-ARG ORCA_VERSION=v1.4.299
+ARG ORCA_VERSION=v1.4.301
 RUN set -eux; \
     orca_deb="orca-ide_${ORCA_VERSION#v}_${TARGETARCH}.deb"; \
     curl -fL --retry 3 -o "/tmp/${orca_deb}" \
@@ -187,7 +187,7 @@ RUN set -eux; \
 # ------------------------------------------------------------------------------
 
 # Claude Code の導入に使用する Node.js と npm を公式配布元から取得する。
-ARG NODE_VERSION=26.14.0
+ARG NODE_VERSION=26.15.0
 ARG NPM_VERSION=12.2.3
 RUN set -eux; \
     case "${TARGETARCH}" in \
@@ -224,7 +224,7 @@ RUN set -eux; \
 # npm 12 では `allow-scripts` に指定したパッケージのみインストールスクリプトが実行される。
 # 本パッケージの postinstall は bin/claude.exe スタブをネイティブバイナリで置き換えるため、
 # ここで許可している。
-ARG CLAUDE_CODE_VERSION=2.1.337
+ARG CLAUDE_CODE_VERSION=2.1.340
 RUN set -eux; \
     NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
       --allow-scripts=@anthropic-ai/claude-code \
@@ -240,7 +240,7 @@ RUN set -eux; \
 # インストーラーがサポートする変数。パッケージは /opt/agents/.codex に配置し、
 # 実行時の `melon` ユーザーの CODEX_HOME はデフォルトの ~/.codex のままとする。
 # `melon` から読み取り・実行できるよう、最後にアクセス権を付与する）
-ARG CODEX_VERSION=rust-v0.174.0
+ARG CODEX_VERSION=rust-v0.175.0
 RUN set -eux; \
     CODEX_NON_INTERACTIVE=1 \
     CODEX_RELEASE="${CODEX_VERSION}" \
@@ -257,7 +257,7 @@ RUN set -eux; \
 # 本パッケージの postinstall は実行環境に合ったネイティブバイナリを選んで配置するため、
 # `allow-scripts` で許可している（公式ドキュメントの bun / pnpm の手順も同じスクリプトを明示的に許可）。
 # 公式のインストール状態を維持するため、インストール後のパッケージ内容には手を加えない。
-ARG OPENCODE_VERSION=2.4.6
+ARG OPENCODE_VERSION=2.5.0
 RUN set -eux; \
     NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
       --allow-scripts=@opencode/cli \
