@@ -129,11 +129,10 @@ services:
       start_interval: 2s
     restart: unless-stopped
 
-  # dind の未使用イメージとビルドキャッシュを、作成から DIND_PRUNE_UNTIL 経過したものから定期的に削除する。
-  # 既定では起動しない（COMPOSE_PROFILES=dind-prune で有効化）。起動直後に 1 回実行し、以後 DIND_PRUNE_INTERVAL ごとに実行する
+  # dind の停止中コンテナ・未使用ネットワーク・未使用イメージ・ビルドキャッシュのうち、DIND_PRUNE_UNTIL より古いものを定期的に削除する。
+  # 起動直後に 1 回実行し、以後 DIND_PRUNE_INTERVAL ごとに実行する
   dind-prune:
     image: docker:${DIND_VERSION:-29.10.1}-cli
-    profiles: ["dind-prune"]
     init: true
     network_mode: "service:dind"
     depends_on:
@@ -153,8 +152,7 @@ services:
       - |
         while :; do
           echo "$$(date -u +%FT%TZ) prune until=$$DIND_PRUNE_UNTIL"
-          docker image prune --all --force --filter "until=$$DIND_PRUNE_UNTIL" || echo "image prune failed" >&2
-          docker builder prune --all --force --filter "until=$$DIND_PRUNE_UNTIL" || echo "builder prune failed" >&2
+          docker system prune --all --force --filter "until=$$DIND_PRUNE_UNTIL" || echo "prune failed" >&2
           sleep "$$DIND_PRUNE_INTERVAL"
         done
     security_opt:
