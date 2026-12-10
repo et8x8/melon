@@ -28,6 +28,7 @@ Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI
 | `app` | `melon-app-1` | Orca サーバー・AI エージェント CLI・開発ツールを実行するメインのコンテナ |
 | `app-init` | `melon-app-init-1` | 起動時に一度だけ動いて終わる初期化（`/home/melon` と `/nix` の所有権の調整、`dind` と共有するワークスペースの用意） |
 | `dind` | `melon-dind-1` | `app` 内の `docker` コマンドの接続先となる Docker デーモン（公式 `docker:dind` イメージ） |
+| `dind-prune` | `melon-dind-prune-1` | `dind` の停止中コンテナ・未使用ネットワーク・未使用イメージ（タグ付き含む）・ビルドキャッシュのうち、`DIND_PRUNE_UNTIL` より古いものを起動時および `DIND_PRUNE_INTERVAL` ごとに定期削除する（ボリュームは対象外） |
 
 | ボリューム | 実際のボリューム名 | 内容 |
 |---|---|---|
@@ -134,6 +135,8 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 | `ORCA_PORT` | `6769` | ホストへ公開する Orca サーバーのポート番号 |
 | `PUID` / `PGID` | 未指定時は `1001` / `1001` | コンテナ内ユーザー `melon` の UID / GID（`0` は指定不可）。ホストのディレクトリを追加マウントする際などに指定（例: `PUID=$(id -u) PGID=$(id -g)`） |
 | `TZ` | `UTC` | `app` コンテナのタイムゾーン（例: `Asia/Tokyo`）。詳細は下の「[タイムゾーン](#タイムゾーン)」を参照 |
+| `DIND_PRUNE_UNTIL` | `168h` | `dind-prune` が削除対象とする経過時間のしきい値。これより古い停止中コンテナ・未使用ネットワーク・未使用イメージ（タグ付き含む）・ビルドキャッシュを削除する（ボリュームは対象外） |
+| `DIND_PRUNE_INTERVAL` | `24h` | `dind-prune` の定期実行間隔（起動直後に 1 回実行し、以後この間隔ごとに実行） |
 | `ANTHROPIC_API_KEY` | （空） | 任意。Claude Code / OpenCode で Anthropic の API キー認証を使う場合に指定 |
 | `OPENAI_API_KEY` | （空） | 任意。Codex CLI / OpenCode で OpenAI の API キー認証を使う場合に指定 |
 | `GH_TOKEN` | （空） | 任意。GitHub CLI のトークンを環境変数で渡す場合に指定 |
