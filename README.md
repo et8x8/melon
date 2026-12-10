@@ -50,13 +50,13 @@ ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose up --build -d --wait
 
 `ORCA_PAIRING_ADDRESS` には、ローカルの Orca クライアントからこのホストへ到達できるアドレスを指定します。
 
-| 接続元の範囲 | `ORCA_PAIRING_ADDRESS` の指定例 |
-|---|---|
-| 同じマシン内からのみ接続 | `127.0.0.1`（既定値） |
-| 同じ LAN 内の別端末からも接続 | ホストの LAN IP、または macOS なら `$(scutil --get LocalHostName).local` |
-| 別ネットワーク（外出先など）からも接続 | Tailscale の IP または MagicDNS（`<ホスト名>.<tailnet>.ts.net`） |
+| 接続元の範囲 | `ORCA_PAIRING_ADDRESS` の指定例 | `ORCA_BIND_ADDRESS` の指定例（ホスト側の公開アドレス） |
+|---|---|---|
+| 同じマシン内からのみ接続 | `127.0.0.1`（既定値） | `127.0.0.1`（既定値・指定不要） |
+| 同じ LAN 内の別端末からも接続 | ホストの LAN IP、または macOS なら `$(scutil --get LocalHostName).local` | ホストの LAN IP、または `0.0.0.0` |
 
-- 既定の待受ポートはローカルの Orca デスクトップ（`6768`）と競合しないよう **`6769`** です（`ORCA_PORT` で変更可能）。
+- 既定の待受ポートはローカルの Orca デスクトップ（`6768`）と競合しないよう **`6769`** で、既定ではホストの `127.0.0.1` のみに公開されます（ポート番号は `ORCA_PORT`、公開アドレスは `ORCA_BIND_ADDRESS` で変更可能）。
+- 別端末から接続する場合は、起動時に `ORCA_BIND_ADDRESS` も併せて指定してください（例: `ORCA_BIND_ADDRESS=<LAN IP> ORCA_PAIRING_ADDRESS=<LAN IP> docker compose up -d --wait`）。
 - 初期化サービス（`app-init`）と `dind` サイドカーの起動完了まで待機するため、`app` 単体ではなく全サービスを対象に起動してください。
 
 ### 2. Orca クライアントからペアリング接続
@@ -130,6 +130,7 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 | 環境変数 | 既定値 | 説明 |
 |---|---|---|
 | `ORCA_PAIRING_ADDRESS` | `127.0.0.1` | ペアリング URL に埋め込む接続先アドレス |
+| `ORCA_BIND_ADDRESS` | `127.0.0.1` | ホスト側で Orca サーバーのポートを公開するバインドアドレス（コンテナ内の待受アドレスを決める `ORCA_BIND` とは別物）。別端末から接続する場合は特定の IP または `0.0.0.0` を指定 |
 | `ORCA_PORT` | `6769` | ホストへ公開する Orca サーバーのポート番号 |
 | `PUID` / `PGID` | 未指定時は `1001` / `1001` | コンテナ内ユーザー `melon` の UID / GID（`0` は指定不可）。ホストのディレクトリを追加マウントする際などに指定（例: `PUID=$(id -u) PGID=$(id -g)`） |
 | `DIND_VERSION` | `29.10.1` | `dind` サイドカーに使う公式 `docker:<version>-dind` イメージのバージョン |
