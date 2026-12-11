@@ -3,6 +3,15 @@
 # 変更後は `docker compose up -d` で反映できます
 # （Dockerfile.local を変更した場合は `docker compose build` が必要です）。
 
+# addons/ 以下のサービスの追加例
+# include:
+#   - addons/tailscale/tailscale.yaml
+#   - addons/gitea/gitea.yaml
+#   - addons/rclone/rclone-mount-app.yaml
+#   - addons/rclone/rclone-mount-gitea.yaml
+#   - addons/rclone/rclone-backup.yaml
+#   - addons/rclone/rclone-backup-gitea.yaml
+
 services:
   app:
     image: melon-local:latest
@@ -23,16 +32,4 @@ services:
     # volumes:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
-
-  # Tailscale サービスの追加例
-  # tailscale:
-  #   image: tailscale/tailscale:v1.104.7
-  #   network_mode: "service:dind"
-  #   environment:
-  #     TS_AUTHKEY: ${TS_AUTHKEY:-}
-  #     TS_STATE_DIR: /var/lib/tailscale
-  #   volumes:
-  #     - tailscale_state:/var/lib/tailscale
-
-# volumes:
-#   tailscale_state:
+    #   - ./storage:/mnt/storage:rslave

@@ -1,0 +1,16 @@
+services:
+  rclone-backup-gitea:
+    image: rclone/rclone:1.76.1
+    profiles:
+      - backup
+    entrypoint: [sh, -c]
+    command: ["rclone sync /backup/gitea_data crypt:backup/gitea_data --links && rclone sync /backup/gitea_config crypt:backup/gitea_config --links"]
+    volumes:
+      - rclone_config:/config/rclone
+      - gitea_data:/backup/gitea_data:ro
+      - gitea_config:/backup/gitea_config:ro
+
+volumes:
+  rclone_config:
+  gitea_data:
+  gitea_config:

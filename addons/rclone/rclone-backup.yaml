@@ -1,0 +1,12 @@
+services:
+  rclone-backup:
+    image: rclone/rclone:1.76.1
+    profiles:
+      - backup
+    command: [sync, /backup/home, "crypt:backup/home", --links]
+    volumes:
+      - rclone_config:/config/rclone
+      - home:/backup/home:ro
+
+volumes:
+  rclone_config:

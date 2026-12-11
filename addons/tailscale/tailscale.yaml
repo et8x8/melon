@@ -1,0 +1,12 @@
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.104.7
+    network_mode: "service:dind"
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+
+volumes:
+  tailscale_state:

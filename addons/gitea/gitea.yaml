@@ -1,0 +1,14 @@
+services:
+  gitea:
+    image: gitea/gitea:28.4.0-rootless
+    network_mode: "service:dind"
+    environment:
+      GITEA__server__DISABLE_SSH: "true"
+    volumes:
+      - gitea_data:/var/lib/gitea
+      - gitea_config:/etc/gitea
+      - ../../storage:/mnt/storage:rslave
+
+volumes:
+  gitea_data:
+  gitea_config:

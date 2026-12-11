@@ -1,0 +1,17 @@
+services:
+  rclone-mount-gitea:
+    image: rclone/rclone:1.76.1
+    entrypoint: [sh, -c]
+    command: ["fusermount3 -uz /mnt/storage/gitea 2>/dev/null; mkdir -p /mnt/storage/gitea && exec rclone mount crypt:storage/gitea /mnt/storage/gitea --allow-other --default-permissions --uid 1000 --gid 1000 --umask 077 --vfs-cache-mode writes"]
+    devices:
+      - /dev/fuse
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+    volumes:
+      - rclone_config:/config/rclone
+      - ../../storage:/mnt/storage:rshared
+
+volumes:
+  rclone_config:
