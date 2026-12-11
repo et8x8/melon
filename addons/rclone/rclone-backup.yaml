@@ -1,3 +1,6 @@
+# 本体の home ボリュームを crypt:backup/home へ同期するバックアップ用アドオン。
+# backup プロファイルに属するため、実行時のみ以下で起動する（rclone_config に crypt リモートが必要）:
+#   docker compose --profile backup run --rm rclone-backup
 services:
   rclone-backup:
     image: rclone/rclone:1.76.1

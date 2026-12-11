@@ -1,3 +1,5 @@
+# dind とネットワーク名前空間を共有して Gitea（rootless、SSH 無効）を動かすアドオン。
+# ストレージ（./storage）を /mnt/storage にマウントする（rclone-mount-gitea 未併用時は空になる）。
 services:
   gitea:
     image: gitea/gitea:28.4.0-rootless

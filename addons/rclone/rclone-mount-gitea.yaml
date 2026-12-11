@@ -1,3 +1,5 @@
+# crypt:storage/gitea をストレージ（./storage/gitea）へマウントする gitea 向けアドオン（UID/GID 1000）。
+# 事前に rclone 設定ボリューム（rclone_config）へ cloud リモートと crypt リモートを設定しておく必要がある。
 services:
   rclone-mount-gitea:
     image: rclone/rclone:1.76.1
