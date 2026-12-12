@@ -168,7 +168,7 @@ docker compose up -d --wait
 
 ### 1. `compose.override.yaml` で有効化する
 
-`compose.override.yaml` の `include:` で、使いたいアドオンのコメントを外します。
+`compose.override.yaml` で、`include:` の見出し行と使いたいアドオンの行のコメントを外します。
 
 ```yaml
 include:
@@ -177,7 +177,7 @@ include:
   - addons/rclone/rclone.yaml
 ```
 
-`rclone` アドオンを使う場合は、同じ `compose.override.yaml` の `services.app.volumes` でストレージのマウント行もコメントを外します（`app` コンテナ内では `/mnt/storage/app` として参照できます。`gitea` アドオン側は自動でマウントするため追加設定は不要です）。
+`rclone` アドオンを使う場合は、同じ `compose.override.yaml` の `services.app` 配下で `volumes:` の見出し行とストレージのマウント行のコメントも外します（`app` コンテナ内では `/mnt/storage/app` として参照できます。`gitea` アドオン側は自動でマウントするため追加設定は不要です）。
 
 ```yaml
 services:
@@ -186,15 +186,18 @@ services:
       - ./addons/rclone/storage:/mnt/storage:rslave
 ```
 
-設定後、リポジトリルートで反映します。
+`gitea` アドオンを `tailscale` アドオンなしで単独有効化する場合、`compose.yaml` の `dind` は Orca 用ポートのみを公開しているため、Gitea（`3000/TCP`）へ接続するには `tailscale` アドオンを併用するか、`compose.override.yaml` で `dind` にホスト側の待受ポートを追加します（例: ローカルのみへ公開する場合）。
 
-```bash
-docker compose up -d --wait
+```yaml
+services:
+  dind:
+    ports:
+      - "127.0.0.1:3000:3000"
 ```
 
 ### 2. rclone の初期設定（cloud リモート・crypt リモート）
 
-`gitea` アドオンと `rclone` アドオンは、rclone 設定ボリューム（`rclone_config`）に `crypt` という名前の crypt リモートが設定されている前提で動きます。初回のみ、対象アドオンを `include:` で有効化したうえで、次のコマンドで rclone 設定ボリュームへ対話設定します（`gitea` アドオンのみ使う場合は `rclone-mount-app` を `rclone-mount-gitea` に置き換えてください）。
+`gitea` アドオンと `rclone` アドオンは、rclone 設定ボリューム（`rclone_config`）に `crypt` という名前の crypt リモートが設定されている前提で動きます。初回は起動する前に、対象アドオンを `include:` で有効化したうえで次のコマンドで対話設定します（`gitea` アドオンのみ使う場合は `rclone-mount-app` を `rclone-mount-gitea` に置き換えてください）。
 
 ```bash
 docker compose run --rm --entrypoint rclone rclone-mount-app config
@@ -207,13 +210,29 @@ docker compose run --rm --entrypoint rclone rclone-mount-app config
 
 設定（crypt リモートのパスワードを含む）は rclone 設定ボリューム（`rclone_config`）の中にのみ保存されます。`docker compose down -v` などでボリュームを削除する前に、パスワードを別途控えておいてください。
 
-### 3. Gitea の自動バックアップとリストア
+### 3. 起動・反映と無効化
 
-`gitea` アドオンを有効にして `docker compose up -d --wait` で起動すると、`gitea-dump` が自動でバックアップを行います。
+設定後、リポジトリルートで起動・反映します。
 
-- `gitea` が起動完了（healthy）した直後と、以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに、Gitea ダンプ（`gitea-dump-<UTC>.zip`）を `rclone-mount-gitea` のマウント先（`/mnt/storage/gitea/backup/` ＝ `crypt:storage/gitea/backup/`）へ直接保存します。
-- 保存に成功すると、`GITEA_BACKUP_RETENTION_DAYS`（既定 `30`）日より古いダンプを削除します。ストレージが未マウントの回はバックアップをスキップします。
-- `GITEA_BACKUP_INTERVAL` と `GITEA_BACKUP_RETENTION_DAYS` は `.env` や起動時の環境変数で変更できます。
+```bash
+docker compose up -d --wait
+```
+
+アドオンを無効化する場合は、`compose.override.yaml` で該当行をコメントアウトしたうえで `--remove-orphans` を付けて実行し、既存のアドオンコンテナも停止・削除します。
+
+```bash
+docker compose up -d --wait --remove-orphans
+```
+
+### 4. Gitea の自動バックアップとリストア
+
+`gitea` アドオンを有効にして起動すると、`gitea-dump` が自動でバックアップを行います。
+
+- `gitea` が起動完了（healthy）した直後（ストレージのマウントを最大 60 秒待機）と、以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに、Gitea ダンプ（`gitea-dump-<UTC>.zip`）を `rclone-mount-gitea` のマウント先（`/mnt/storage/gitea/backup/` ＝ `crypt:storage/gitea/backup/`）へ直接保存します。
+- `rclone-mount-gitea` は VFS キャッシュモード `minimal` でマウントするため、書き込みが成功した時点でクラウドへの転送も完了しています。保存に成功すると、`GITEA_BACKUP_RETENTION_DAYS`（既定 `30`）日より古いダンプを削除します。ストレージが未マウントの回はバックアップをスキップします。
+- `.env` や起動時の環境変数で以下を変更できます（不正な値を指定すると `gitea-dump` はエラーで終了します）。
+  - `GITEA_BACKUP_INTERVAL`: 正の整数＋任意単位 `s` / `m` / `h` / `d`（既定 `24h`）
+  - `GITEA_BACKUP_RETENTION_DAYS`: 正の整数（既定 `30`）
 
 すぐにバックアップを取りたい場合は、`gitea-dump` を再起動します。
 
@@ -224,8 +243,8 @@ docker compose restart gitea-dump
 #### Gitea ダンプからのリストア概要
 
 1. `gitea` コンテナを停止し、`crypt:storage/gitea/backup/` から対象の Gitea ダンプ（zip）を取得して展開する
-2. 展開した `app.ini` を `gitea_config` ボリューム（`/etc/gitea/app.ini`）へ、`data/` と `repos/` を `gitea_data` ボリューム（`/var/lib/gitea/data`・`/var/lib/gitea/git/repositories`）へ配置する（所有者は UID/GID `1000`）
-3. `gitea-db.sql` を `sqlite3` で `/var/lib/gitea/data/gitea.db` へインポートし、`gitea` コンテナを起動する
+2. 展開した `app.ini` を `gitea_config` ボリューム（`/etc/gitea/app.ini`）へ、`data/` の中身を `gitea_data` ボリュームの `/var/lib/gitea` へ、`repos/` の中身を `/var/lib/gitea/git/repositories` へ配置する（所有者は UID/GID `1000`。`data/` に同梱される `data/gitea.db` は除外するか削除しておく）
+3. `sqlite3` を使う別コンテナ（例: `alpine`）で `gitea_data` ボリュームをマウントし、空の `/var/lib/gitea/data/gitea.db` へ `gitea-db.sql` をインポートして所有者を UID/GID `1000` に合わせたあと、`gitea` コンテナを起動する
 
 ## よく使う操作
 
