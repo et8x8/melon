@@ -163,8 +163,8 @@ docker compose up -d --wait
 | ファイル | サービス | 役割 |
 |---|---|---|
 | `addons/tailscale/tailscale.yaml` | `tailscale` | `dind` とネットワーク名前空間を共有して Tailscale を動かす（環境変数 `TS_AUTHKEY`、状態は `tailscale_state` ボリュームに永続化） |
-| `addons/gitea/gitea.yaml` | `gitea`、`rclone-mount-gitea`、`rclone-backup-gitea` | `dind` とネットワーク名前空間を共有して Gitea（SSH 無効、`gitea_data` / `gitea_config` に永続化）を動かし、`crypt:storage/gitea` を `addons/gitea/storage/gitea`（Gitea 内は `/mnt/storage/gitea`、UID/GID `1000`）へマウントする。Gitea ダンプ（zip）を `crypt:backup/gitea/` へ転送する `rclone-backup-gitea`（`backup` プロファイル、`./addons/gitea/backup.sh` から利用）を同梱 |
-| `addons/rclone/rclone.yaml` | `rclone-mount-app`、`rclone-backup` | `crypt:storage/app` を `addons/rclone/storage/app`（UID/GID は `PUID` / `PGID`、既定 `1001`）へマウントし、本体の `home` ボリュームを `crypt:backup/home` へ同期するバックアップサービス（`backup` プロファイル）を同梱 |
+| `addons/gitea/gitea.yaml` | `gitea`、`rclone-mount-gitea`、`gitea-dump`、`rclone-backup-gitea` | `dind` とネットワーク名前空間を共有して Gitea（SSH 無効、`gitea_data` / `gitea_config` に永続化）を動かし、`crypt:storage/gitea` を `addons/gitea/storage/gitea`（Gitea 内は `/mnt/storage/gitea`、UID/GID `1000`）へマウントする。Gitea ダンプ（zip）を自動取得し `crypt:backup/gitea/` へ転送・世代削除する `gitea-dump`・`rclone-backup-gitea` を同梱 |
+| `addons/rclone/rclone.yaml` | `rclone-mount-app` | `crypt:storage/app` を `addons/rclone/storage/app`（UID/GID は `PUID` / `PGID`、既定 `1001`）へマウントする |
 
 ### 1. `compose.override.yaml` で有効化する
 
@@ -207,23 +207,19 @@ docker compose run --rm --entrypoint rclone rclone-mount-app config
 
 設定（crypt リモートのパスワードを含む）は rclone 設定ボリューム（`rclone_config`）の中にのみ保存されます。`docker compose down -v` などでボリュームを削除する前に、パスワードを別途控えておいてください。
 
-### 3. バックアップを実行する
+### 3. Gitea の自動バックアップとリストア
 
-バックアップ用サービスは `backup` プロファイルに属しているため、通常の `docker compose up` では起動しません。
+`gitea` アドオンを有効にして `docker compose up -d --wait` で起動すると、バックアップが自動で動作します。
+
+- `gitea-dump`：`gitea` が起動完了（healthy）した直後と、以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに Gitea ダンプ（`gitea-dump-<UTC>.zip`）をダンプ用ボリューム（`gitea_dump`）へ作成します。
+- `rclone-backup-gitea`：60 秒ごとに完成済みダンプを `crypt:backup/gitea/` へ移動し、転送に成功すると `GITEA_BACKUP_RETENTION`（既定 `30d`）より古いダンプを `crypt:backup/gitea/` から削除します。
+- `GITEA_BACKUP_INTERVAL` と `GITEA_BACKUP_RETENTION` は `.env` や起動時の環境変数で変更できます。
+
+すぐにバックアップを取りたい場合は、`gitea-dump` を再起動します。
 
 ```bash
-# 本体の home ボリュームを crypt:backup/home へ同期する（rclone アドオン有効時）
-docker compose --profile backup run --rm rclone-backup
-
-# 稼働中の Gitea で Gitea ダンプを取得し、crypt:backup/gitea/gitea-dump-<UTC>.zip へ転送する（gitea アドオン有効時）
-./addons/gitea/backup.sh
+docker compose restart gitea-dump
 ```
-
-`./addons/gitea/backup.sh` の注意点：
-
-- 転送に失敗した場合は、転送途中の不完全なファイルを `crypt:backup/gitea/` から自動削除します。
-- リポジトリが 1 件も無い状態では `gitea dump` が失敗します。
-- 古い Gitea ダンプの自動削除（世代管理）は行いません。不要なダンプは手動で削除してください。
 
 #### Gitea ダンプからのリストア概要
 
