@@ -4,7 +4,7 @@
 # 事前に rclone 設定ボリューム（rclone_config）へ cloud リモートと crypt リモートを対話設定する:
 #   docker compose run --rm --entrypoint rclone rclone-mount-gitea config
 # バックアップは稼働中の gitea で gitea dump を実行し、その出力を転送する:
-#   addons/gitea/backup.sh
+#   ./addons/gitea/backup.sh
 services:
   gitea:
     image: gitea/gitea:28.4.0-rootless

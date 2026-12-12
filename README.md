@@ -163,8 +163,8 @@ docker compose up -d --wait
 | ファイル | サービス | 役割 |
 |---|---|---|
 | `addons/tailscale/tailscale.yaml` | `tailscale` | `dind` とネットワーク名前空間を共有して Tailscale を動かす（環境変数 `TS_AUTHKEY`、状態は `tailscale_state` ボリュームに永続化） |
-| `addons/gitea/gitea.yaml` | `gitea`、`rclone-mount-gitea`、`rclone-backup-gitea` | `dind` とネットワーク名前空間を共有して Gitea（SSH 無効、`gitea_data` / `gitea_config` に永続化）を動かし、`crypt:storage/gitea` を `./storage/gitea`（Gitea 内は `/mnt/storage/gitea`、UID/GID `1000`）へマウントする。`gitea_data` / `gitea_config` を `crypt:backup/gitea_*` へ同期するバックアップサービス（`backup` プロファイル）を同梱 |
-| `addons/rclone/rclone.yaml` | `rclone-mount-app`、`rclone-backup` | `crypt:storage/app` を `./storage/app`（UID/GID は `PUID` / `PGID`、既定 `1001`）へマウントし、本体の `home` ボリュームを `crypt:backup/home` へ同期するバックアップサービス（`backup` プロファイル）を同梱 |
+| `addons/gitea/gitea.yaml` | `gitea`、`rclone-mount-gitea`、`rclone-backup-gitea` | `dind` とネットワーク名前空間を共有して Gitea（SSH 無効、`gitea_data` / `gitea_config` に永続化）を動かし、`crypt:storage/gitea` を `addons/gitea/storage/gitea`（Gitea 内は `/mnt/storage/gitea`、UID/GID `1000`）へマウントする。Gitea ダンプ（zip）を `crypt:backup/gitea/` へ転送する `rclone-backup-gitea`（`backup` プロファイル、`./addons/gitea/backup.sh` から利用）を同梱 |
+| `addons/rclone/rclone.yaml` | `rclone-mount-app`、`rclone-backup` | `crypt:storage/app` を `addons/rclone/storage/app`（UID/GID は `PUID` / `PGID`、既定 `1001`）へマウントし、本体の `home` ボリュームを `crypt:backup/home` へ同期するバックアップサービス（`backup` プロファイル）を同梱 |
 
 ### 1. `compose.override.yaml` で有効化する
 
@@ -183,7 +183,7 @@ include:
 services:
   app:
     volumes:
-      - ./storage:/mnt/storage:rslave
+      - ./addons/rclone/storage:/mnt/storage:rslave
 ```
 
 設定後、リポジトリルートで反映します。
@@ -209,15 +209,27 @@ docker compose run --rm --entrypoint rclone rclone-mount-app config
 
 ### 3. バックアップを実行する
 
-`rclone` アドオンの `rclone-backup` と `gitea` アドオンの `rclone-backup-gitea` は `backup` プロファイルに属しているため、通常の `docker compose up` では起動しません。バックアップを実行するときだけ `--profile backup` を付けて実行します。
+バックアップ用サービスは `backup` プロファイルに属しているため、通常の `docker compose up` では起動しません。
 
 ```bash
 # 本体の home ボリュームを crypt:backup/home へ同期する（rclone アドオン有効時）
 docker compose --profile backup run --rm rclone-backup
 
-# Gitea の gitea_data / gitea_config ボリュームを crypt:backup/gitea_* へ同期する（gitea アドオン有効時）
-docker compose --profile backup run --rm rclone-backup-gitea
+# 稼働中の Gitea で Gitea ダンプを取得し、crypt:backup/gitea/gitea-dump-<UTC>.zip へ転送する（gitea アドオン有効時）
+./addons/gitea/backup.sh
 ```
+
+`./addons/gitea/backup.sh` の注意点：
+
+- 転送に失敗した場合は、転送途中の不完全なファイルを `crypt:backup/gitea/` から自動削除します。
+- リポジトリが 1 件も無い状態では `gitea dump` が失敗します。
+- 古い Gitea ダンプの自動削除（世代管理）は行いません。不要なダンプは手動で削除してください。
+
+#### Gitea ダンプからのリストア概要
+
+1. `gitea` コンテナを停止し、`crypt:backup/gitea/` から対象の Gitea ダンプ（zip）を取得して展開する
+2. 展開した `app.ini` を `gitea_config` ボリューム（`/etc/gitea/app.ini`）へ、`data/` と `repos/` を `gitea_data` ボリューム（`/var/lib/gitea/data`・`/var/lib/gitea/git/repositories`）へ配置する（所有者は UID/GID `1000`）
+3. `gitea-db.sql` を `sqlite3` で `/var/lib/gitea/data/gitea.db` へインポートし、`gitea` コンテナを起動する
 
 ## よく使う操作
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 稼働中の gitea で gitea dump を実行し、その出力（zip）を crypt:backup/gitea/ へ転送する。
 # リポジトリ直下の Compose プロジェクトに対して実行する（どのディレクトリから実行してもよい）。
+# 制約: リポジトリが 1 件も無い場合は gitea dump が失敗する。古いダンプの自動削除は行わない。
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
