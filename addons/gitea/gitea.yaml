@@ -1,10 +1,10 @@
 # dind とネットワーク名前空間を共有して Gitea（rootless、SSH 無効）を動かすアドオン。
 # crypt:storage/gitea をストレージ（addons/gitea/storage/gitea）へマウントする rclone-mount-gitea と、
-# Gitea ダンプを自動で取得する gitea-dump、それを crypt:backup/gitea/ へ転送する rclone-backup-gitea を同梱する。
+# Gitea ダンプを自動で取得してマウント先の backup/ に保存する gitea-dump を同梱する。
 # 事前に rclone 設定ボリューム（rclone_config）へ cloud リモートと crypt リモートを対話設定する:
 #   docker compose run --rm --entrypoint rclone rclone-mount-gitea config
-# バックアップは起動直後と、以後 GITEA_BACKUP_INTERVAL（既定 24h）ごとに自動で行う。
-# crypt:backup/gitea/ 上の GITEA_BACKUP_RETENTION（既定 30d）より古いダンプは、転送に成功したときに削除する。
+# バックアップは起動直後と、以後 GITEA_BACKUP_INTERVAL（既定 24h）ごとに自動で行い、crypt:storage/gitea/backup/ に保存する。
+# 保存に成功したとき、GITEA_BACKUP_RETENTION_DAYS（既定 30）日より古いダンプを削除する。
 # すぐにバックアップを取るには docker compose restart gitea-dump を実行する。
 services:
   gitea:
@@ -43,55 +43,40 @@ services:
     depends_on:
       gitea:
         condition: service_healthy
+      rclone-mount-gitea:
+        condition: service_started
     entrypoint: [sh, -c]
     command:
       - |
-        mkdir -p /tmp/dump
+        dir=/mnt/storage/gitea/backup
         while :; do
-          mkdir -p /var/lib/gitea/git/repositories
           name="gitea-dump-$$(date -u +%Y%m%dT%H%M%SZ).zip"
-          if gitea dump -c /etc/gitea/app.ini --tempdir /tmp --type zip --file "/tmp/dump/$$name.part"; then
-            mv "/tmp/dump/$$name.part" "/tmp/dump/$$name"
-            echo "gitea-dump: created $$name"
+          if ! mountpoint -q /mnt/storage/gitea; then
+            echo "gitea-dump: /mnt/storage/gitea is not mounted; skipped $$name" >&2
           else
-            rm -f "/tmp/dump/$$name.part"
-            echo "gitea-dump: failed to create $$name" >&2
+            mkdir -p "$$dir" /var/lib/gitea/git/repositories
+            if gitea dump -c /etc/gitea/app.ini --tempdir /tmp --type zip --file "$$dir/$$name.part" \
+              && mv "$$dir/$$name.part" "$$dir/$$name"; then
+              echo "gitea-dump: created $$name"
+              find "$$dir" -name "gitea-dump-*.zip" -mmin +$$((GITEA_BACKUP_RETENTION_DAYS * 1440)) -exec rm -f {} + \
+                || echo "gitea-dump: failed to delete old dumps" >&2
+            else
+              rm -f "$$dir/$$name.part"
+              echo "gitea-dump: failed to create $$name" >&2
+            fi
           fi
           sleep "$$GITEA_BACKUP_INTERVAL"
         done
     environment:
       GITEA_BACKUP_INTERVAL: ${GITEA_BACKUP_INTERVAL:-24h}
+      GITEA_BACKUP_RETENTION_DAYS: ${GITEA_BACKUP_RETENTION_DAYS:-30}
     volumes:
       - gitea_data:/var/lib/gitea
       - gitea_config:/etc/gitea:ro
-      - gitea_dump:/tmp
-    restart: unless-stopped
-
-  rclone-backup-gitea:
-    image: rclone/rclone:1.76.1
-    entrypoint: [sh, -c]
-    command:
-      - |
-        while :; do
-          if ls /tmp/dump/gitea-dump-*.zip >/dev/null 2>&1; then
-            if rclone move /tmp/dump crypt:backup/gitea --include "gitea-dump-*.zip"; then
-              rclone delete crypt:backup/gitea --include "gitea-dump-*.zip" --min-age "$$GITEA_BACKUP_RETENTION" \
-                || echo "rclone-backup-gitea: failed to delete old dumps" >&2
-            else
-              echo "rclone-backup-gitea: failed to transfer dumps" >&2
-            fi
-          fi
-          sleep 60
-        done
-    environment:
-      GITEA_BACKUP_RETENTION: ${GITEA_BACKUP_RETENTION:-30d}
-    volumes:
-      - rclone_config:/config/rclone
-      - gitea_dump:/tmp
+      - ./storage:/mnt/storage:rslave
     restart: unless-stopped
 
 volumes:
   gitea_data:
   gitea_config:
-  gitea_dump:
   rclone_config:
