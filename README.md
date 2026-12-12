@@ -163,7 +163,7 @@ docker compose up -d --wait
 | ファイル | サービス | 役割 |
 |---|---|---|
 | `addons/tailscale/tailscale.yaml` | `tailscale` | `dind` とネットワーク名前空間を共有して Tailscale を動かす（環境変数 `TS_AUTHKEY`、状態は `tailscale_state` ボリュームに永続化） |
-| `addons/gitea/gitea.yaml` | `gitea`、`rclone-mount-gitea`、`gitea-dump` | `dind` とネットワーク名前空間を共有して Gitea（SSH 無効、`gitea_data` / `gitea_config` に永続化）を動かし、`crypt:storage/gitea` を `addons/gitea/storage/gitea`（Gitea 内は `/mnt/storage/gitea`、UID/GID `1000`）へマウントする。Gitea ダンプ（zip）を自動取得してマウント先の `backup/`（`crypt:storage/gitea/backup/`）へ保存・世代削除する `gitea-dump` を同梱 |
+| `addons/gitea/gitea.yaml` | `gitea`、`rclone-mount-gitea`、`gitea-dump` | `dind` とネットワーク名前空間を共有して Gitea（SSH 無効、`gitea_data` / `gitea_config` に永続化）を動かし、`crypt:storage/gitea` を `addons/gitea/storage/gitea`（Gitea 内は `/mnt/storage/gitea`、UID/GID `1000`）へマウントする。Gitea ダンプ（zip）を自動取得してマウント先（既定 `backup/` ＝ `crypt:storage/gitea/backup/`、`GITEA_BACKUP_DIR` で変更可）へ保存・世代削除する `gitea-dump` を同梱 |
 | `addons/rclone/rclone.yaml` | `rclone-mount-app` | `crypt:storage/app` を `addons/rclone/storage/app`（UID/GID は `PUID` / `PGID`、既定 `1001`）へマウントする |
 
 ### 1. `compose.override.yaml` で有効化する
@@ -228,9 +228,10 @@ docker compose up -d --wait --remove-orphans
 
 `gitea` アドオンを有効にして起動すると、`gitea-dump` が自動でバックアップを行います。
 
-- `gitea` の起動完了と `rclone-mount-gitea` のマウント完了（healthcheck が healthy）を待ってから起動し、直後と以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに、Gitea ダンプ（`gitea-dump-<UTC>.zip`）を `rclone-mount-gitea` のマウント先（`/mnt/storage/gitea/backup/` ＝ `crypt:storage/gitea/backup/`）へ直接保存します。
+- `gitea` の起動完了と `rclone-mount-gitea` のマウント完了（healthcheck が healthy）を待ってから起動し、直後と以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに、Gitea ダンプ（`gitea-dump-<UTC>.zip`）を `GITEA_BACKUP_DIR`（既定 `/mnt/storage/gitea/backup` ＝ `crypt:storage/gitea/backup/`）へ直接保存します。
 - `rclone-mount-gitea` は VFS キャッシュモード `minimal` でマウントするため、書き込みが成功した時点でクラウドへの転送も完了しています。保存に成功すると、`GITEA_BACKUP_RETENTION_DAYS`（既定 `30`）日より古いダンプを削除します。ストレージが未マウントの回は失敗として扱います。
 - `.env` や起動時の環境変数で以下を変更できます。
+  - `GITEA_BACKUP_DIR`: バックアップ先のコンテナ内パス（既定 `/mnt/storage/gitea/backup`。クラウドへ保存されるよう `/mnt/storage/gitea` 配下を指定）
   - `GITEA_BACKUP_INTERVAL`: `sleep` に渡すバックアップ間隔（例: `24h`、既定 `24h`）
   - `GITEA_BACKUP_RETENTION_DAYS`: バックアップの保持日数（既定 `30`）
 
@@ -240,9 +241,11 @@ docker compose up -d --wait --remove-orphans
 docker compose restart gitea-dump
 ```
 
+なお、`GITEA_BACKUP_DIR` などの環境変数を変更した場合は `docker compose restart` では反映されないため、`docker compose up -d gitea-dump` でコンテナを作り直してください。
+
 #### Gitea ダンプからのリストア概要
 
-1. `gitea` コンテナを停止し、`crypt:storage/gitea/backup/` から対象の Gitea ダンプ（zip）を取得して展開する
+1. `gitea` コンテナを停止し、バックアップ先（既定 `crypt:storage/gitea/backup/`）から対象の Gitea ダンプ（zip）を取得して展開する
 2. 展開した `app.ini` を `gitea_config` ボリューム（`/etc/gitea/app.ini`）へ、`data/` の中身を `gitea_data` ボリュームの `/var/lib/gitea` へ、`repos/` の中身を `/var/lib/gitea/git/repositories` へ配置する（所有者は UID/GID `1000`。`data/` に同梱される `data/gitea.db` は除外するか削除しておく）
 3. `sqlite3` を使う別コンテナ（例: `alpine`）で `gitea_data` ボリュームをマウントし、空の `/var/lib/gitea/data/gitea.db` へ `gitea-db.sql` をインポートして所有者を UID/GID `1000` に合わせたあと、`gitea` コンテナを起動する
 

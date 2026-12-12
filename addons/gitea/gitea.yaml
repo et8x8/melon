@@ -1,9 +1,9 @@
 # dind とネットワーク名前空間を共有して Gitea（rootless、SSH 無効）を動かすアドオン。
 # crypt:storage/gitea をストレージ（addons/gitea/storage/gitea、VFS キャッシュモード minimal）へマウントする rclone-mount-gitea と、
-# Gitea ダンプを自動で取得してマウント先の backup/ に保存する gitea-dump を同梱する。
+# Gitea ダンプを自動で取得してマウント先（既定 backup/）に保存する gitea-dump を同梱する。
 # 事前に rclone 設定ボリューム（rclone_config）へ cloud リモートと crypt リモートを対話設定する:
 #   docker compose run --rm --entrypoint rclone rclone-mount-gitea config
-# バックアップは gitea と rclone-mount-gitea の healthy を待って起動した直後と、以後 GITEA_BACKUP_INTERVAL（sleep に渡す間隔、既定 24h）ごとに自動で行い、crypt:storage/gitea/backup/ に保存する。
+# バックアップは gitea と rclone-mount-gitea の healthy を待って起動した直後と、以後 GITEA_BACKUP_INTERVAL（sleep に渡す間隔、既定 24h）ごとに自動で行い、GITEA_BACKUP_DIR（既定 /mnt/storage/gitea/backup、クラウド保存対象となる /mnt/storage/gitea 配下を指定）に保存する。
 # 保存に成功したとき、GITEA_BACKUP_RETENTION_DAYS（日数、既定 30）日より古いダンプを削除する。
 # すぐにバックアップを取るには docker compose restart gitea-dump を実行する。
 services:
@@ -57,7 +57,7 @@ services:
     command:
       - |
         set -o pipefail
-        dir=/mnt/storage/gitea/backup
+        dir=$$GITEA_BACKUP_DIR
         while :; do
           name="gitea-dump-$$(date -u +%Y%m%dT%H%M%SZ).zip"
           if mountpoint -q /mnt/storage/gitea && mkdir -p "$$dir" /var/lib/gitea/git/repositories \
@@ -73,6 +73,7 @@ services:
           sleep "$$GITEA_BACKUP_INTERVAL" || exit 1
         done
     environment:
+      GITEA_BACKUP_DIR: ${GITEA_BACKUP_DIR:-/mnt/storage/gitea/backup}
       GITEA_BACKUP_INTERVAL: ${GITEA_BACKUP_INTERVAL:-24h}
       GITEA_BACKUP_RETENTION_DAYS: ${GITEA_BACKUP_RETENTION_DAYS:-30}
     volumes:
