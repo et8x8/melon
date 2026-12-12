@@ -27,7 +27,7 @@ services:
   rclone-mount-gitea:
     image: rclone/rclone:1.76.1
     entrypoint: [sh, -c]
-    command: ["fusermount3 -uz /mnt/storage/gitea 2>/dev/null; mkdir -p /mnt/storage/gitea && exec rclone mount crypt:storage/gitea /mnt/storage/gitea --allow-other --default-permissions --uid 1000 --gid 1000 --umask 077 --vfs-cache-mode writes"]
+    command: ["fusermount3 -uz /mnt/storage/gitea 2>/dev/null; mkdir -p /mnt/storage/gitea && exec rclone mount crypt:storage/gitea /mnt/storage/gitea --allow-other --default-permissions --uid 1000 --gid 1000 --umask 077 --vfs-cache-mode minimal"]
     devices:
       - /dev/fuse
     cap_add:
@@ -49,23 +49,60 @@ services:
     command:
       - |
         dir=/mnt/storage/gitea/backup
-        while :; do
+        tmp=/tmp/gitea-dump
+        part=
+        case "$$GITEA_BACKUP_RETENTION_DAYS" in
+          ''|[!1-9]*|*[!0-9]*)
+            echo "gitea-dump: GITEA_BACKUP_RETENTION_DAYS must be a positive integer: '$$GITEA_BACKUP_RETENTION_DAYS'" >&2
+            exit 1 ;;
+        esac
+        case "$$GITEA_BACKUP_INTERVAL" in
+          ''|[!1-9]*|*[!0-9smhd]*|*[smhd]?*)
+            echo "gitea-dump: GITEA_BACKUP_INTERVAL must be a positive integer with an optional unit s, m, h or d: '$$GITEA_BACKUP_INTERVAL'" >&2
+            exit 1 ;;
+        esac
+        stop() {
+          trap '' TERM INT
+          kill -TERM 0 2>/dev/null
+          wait
+          if [ -n "$$part" ]; then rm -f "$$part"; fi
+          rm -rf "$$tmp"
+          exit 0
+        }
+        trap stop TERM INT
+        backup() {
           name="gitea-dump-$$(date -u +%Y%m%dT%H%M%SZ).zip"
           if ! mountpoint -q /mnt/storage/gitea; then
             echo "gitea-dump: /mnt/storage/gitea is not mounted; skipped $$name" >&2
-          else
-            mkdir -p "$$dir" /var/lib/gitea/git/repositories
-            if gitea dump -c /etc/gitea/app.ini --tempdir /tmp --type zip --file "$$dir/$$name.part" \
-              && mv "$$dir/$$name.part" "$$dir/$$name"; then
-              echo "gitea-dump: created $$name"
-              find "$$dir" -name "gitea-dump-*.zip" -mmin +$$((GITEA_BACKUP_RETENTION_DAYS * 1440)) -exec rm -f {} + \
-                || echo "gitea-dump: failed to delete old dumps" >&2
-            else
-              rm -f "$$dir/$$name.part"
-              echo "gitea-dump: failed to create $$name" >&2
-            fi
+            return
           fi
-          sleep "$$GITEA_BACKUP_INTERVAL"
+          rm -rf "$$tmp"
+          if ! mkdir -p "$$dir" "$$tmp" /var/lib/gitea/git/repositories; then
+            echo "gitea-dump: failed to create directories; skipped $$name" >&2
+            return
+          fi
+          part="$$dir/$$name.part"
+          (set -o pipefail; gitea dump -c /etc/gitea/app.ini --tempdir "$$tmp" --type zip --file - | cp /dev/stdin "$$part") &
+          if wait $$! && mv "$$part" "$$dir/$$name"; then
+            part=
+            echo "gitea-dump: created $$name"
+            find "$$dir" -maxdepth 1 -type f -name "gitea-dump-*.zip" -mmin +$$((GITEA_BACKUP_RETENTION_DAYS * 1440)) -exec rm -f {} + \
+              || echo "gitea-dump: failed to delete old dumps" >&2
+          else
+            rm -f "$$part"
+            part=
+            echo "gitea-dump: failed to create $$name" >&2
+          fi
+          rm -rf "$$tmp"
+        }
+        i=0
+        while ! mountpoint -q /mnt/storage/gitea && [ $$i -lt 60 ]; do
+          sleep 1 & wait $$!
+          i=$$((i + 1))
+        done
+        while :; do
+          backup
+          sleep "$$GITEA_BACKUP_INTERVAL" & wait $$!
         done
     environment:
       GITEA_BACKUP_INTERVAL: ${GITEA_BACKUP_INTERVAL:-24h}
