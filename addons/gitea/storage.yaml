@@ -1,0 +1,13 @@
+# gitea 本体に rclone アドオンのストレージ（crypt:storage/gitea）を /mnt/storage/gitea としてマウントするアドオン（LFS の保存先などに利用可）。
+# 依存: addons/gitea/gitea.yaml と addons/rclone/rclone.yaml の両方を include に含める必要がある。
+# group_add に PGID（既定 1001）を付けて書き込み可能にし、rclone-mount の healthy 待ちおよび再起動連動（restart: true）を行う。
+services:
+  gitea:
+    depends_on:
+      rclone-mount:
+        condition: service_healthy
+        restart: true
+    group_add:
+      - "${PGID:-1001}"
+    volumes:
+      - ../rclone/storage/gitea:/mnt/storage/gitea

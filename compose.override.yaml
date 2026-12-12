@@ -8,6 +8,8 @@
 #   - addons/tailscale/tailscale.yaml
 #   - addons/gitea/gitea.yaml
 #   - addons/rclone/rclone.yaml
+#   - addons/gitea/storage.yaml  # gitea と rclone の両方が必要
+#   - addons/gitea/backup.yaml   # gitea と rclone の両方が必要
 
 services:
   app:
@@ -29,5 +31,9 @@ services:
     # volumes:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
-    #   # rclone アドオンを使う場合に有効化する（app 内では /mnt/storage/app として参照できる）
-    #   - ./addons/rclone/storage:/mnt/storage:rslave
+    #   # rclone アドオンを使う場合に有効化する（下の depends_on も合わせて有効化する）
+    #   - ./addons/rclone/storage/app:/mnt/storage/app
+    # depends_on:
+    #   rclone-mount:
+    #     condition: service_healthy
+    #     restart: true

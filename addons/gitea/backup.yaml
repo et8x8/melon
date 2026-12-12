@@ -1,0 +1,52 @@
+# Gitea ダンプ（zip）を自動取得して rclone ストレージへ保存・世代削除するバックアップアドオン。
+# 依存: addons/gitea/gitea.yaml と addons/rclone/rclone.yaml の両方を include に含める必要がある。
+# 環境変数:
+#   GITEA_BACKUP_DIR: 保存先のコンテナ内パス（既定 /mnt/storage/gitea/backup ＝ crypt:storage/gitea/backup/）
+#   GITEA_BACKUP_INTERVAL: バックアップ間隔（既定 24h）
+#   GITEA_BACKUP_RETENTION_DAYS: 保持日数（既定 30）
+#   PGID: ストレージ書き込み用グループ ID（既定 1001）
+# すぐにバックアップを取るには docker compose restart gitea-dump を実行する。
+services:
+  gitea-dump:
+    image: gitea/gitea:28.4.0-rootless
+    depends_on:
+      gitea:
+        condition: service_healthy
+      rclone-mount:
+        condition: service_healthy
+        restart: true
+    group_add:
+      - "${PGID:-1001}"
+    init: true
+    entrypoint: [sh, -c]
+    command:
+      - |
+        set -o pipefail
+        dir=$$GITEA_BACKUP_DIR
+        while :; do
+          name="gitea-dump-$$(date -u +%Y%m%dT%H%M%SZ).zip"
+          if grep -q " /mnt/storage/gitea fuse.rclone " /proc/mounts && mkdir -p "$$dir" /var/lib/gitea/git/repositories \
+            && rm -f "$$dir"/gitea-dump-*.zip.part /tmp/gitea-db.sql* \
+            && gitea dump -c /etc/gitea/app.ini --tempdir /tmp --type zip --file - | cp /dev/stdin "$$dir/$$name.part" \
+            && mv "$$dir/$$name.part" "$$dir/$$name"; then
+            echo "gitea-dump: created $$name"
+            find "$$dir" -maxdepth 1 -type f -name "gitea-dump-*.zip" -mmin +$$((GITEA_BACKUP_RETENTION_DAYS * 1440)) -exec rm -f {} +
+          else
+            rm -f "$$dir/$$name.part"
+            echo "gitea-dump: failed to create $$name" >&2
+          fi
+          sleep "$$GITEA_BACKUP_INTERVAL" || exit 1
+        done
+    environment:
+      GITEA_BACKUP_DIR: ${GITEA_BACKUP_DIR:-/mnt/storage/gitea/backup}
+      GITEA_BACKUP_INTERVAL: ${GITEA_BACKUP_INTERVAL:-24h}
+      GITEA_BACKUP_RETENTION_DAYS: ${GITEA_BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - gitea_data:/var/lib/gitea
+      - gitea_config:/etc/gitea:ro
+      - ../rclone/storage/gitea:/mnt/storage/gitea
+    restart: unless-stopped
+
+volumes:
+  gitea_data:
+  gitea_config:

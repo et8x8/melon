@@ -158,32 +158,40 @@ docker compose up -d --wait
 
 ## アドオン
 
-`addons/` 以下に、有効/無効を切り替える単位でまとめた 3 つのアドオンを用意しています。必要なものだけを `compose.override.yaml` の `include:` で取り込んで使えます。
+`addons/` 以下に、機能ごとに分けたアドオンファイルを用意しています。必要なものだけを `compose.override.yaml` の `include:` で取り込んで使えます。他のアドオンに依存するファイルは自動では取り込まれないため、依存先も併せて `include:` に並べてください（不足していると `docker compose config` がエラーで止まります）。
 
 | ファイル | サービス | 役割 |
 |---|---|---|
 | `addons/tailscale/tailscale.yaml` | `tailscale` | `dind` とネットワーク名前空間を共有して Tailscale を動かす（環境変数 `TS_AUTHKEY`、状態は `tailscale_state` ボリュームに永続化） |
-| `addons/gitea/gitea.yaml` | `gitea`、`rclone-mount-gitea`、`gitea-dump` | `dind` とネットワーク名前空間を共有して Gitea（SSH 無効、`gitea_data` / `gitea_config` に永続化）を動かし、`crypt:storage/gitea` を `addons/gitea/storage/gitea`（Gitea 内は `/mnt/storage/gitea`、UID/GID `1000`）へマウントする。Gitea ダンプ（zip）を自動取得してマウント先（既定 `backup/` ＝ `crypt:storage/gitea/backup/`、`GITEA_BACKUP_DIR` で変更可）へ保存・世代削除する `gitea-dump` を同梱 |
-| `addons/rclone/rclone.yaml` | `rclone-mount-app` | `crypt:storage/app` を `addons/rclone/storage/app`（UID/GID は `PUID` / `PGID`、既定 `1001`）へマウントする |
+| `addons/gitea/gitea.yaml` | `gitea` | `dind` とネットワーク名前空間を共有して Gitea（SSH 無効、`gitea_data` / `gitea_config` に永続化）を動かす（rclone 不要で単体動作） |
+| `addons/rclone/rclone.yaml` | `rclone-mount` | `app` と `gitea` で共用する rclone マウント。`crypt:storage` 全体を `addons/rclone/storage`（UID/GID は `PUID` / `PGID`、既定 `1001`、umask `007`）へマウントする（環境変数 `RCLONE_VFS_CACHE_MODE` 既定 `full`、キャッシュは `rclone_cache` ボリュームに保存） |
+| `addons/gitea/storage.yaml` | `gitea`（設定追加） | `gitea` 本体に `addons/rclone/storage/gitea` を `/mnt/storage/gitea` としてマウントする（LFS の保存先などに利用可）。`gitea` と `rclone` に依存 |
+| `addons/gitea/backup.yaml` | `gitea-dump` | Gitea ダンプ（zip）を自動取得してマウント先（既定 `/mnt/storage/gitea/backup` ＝ `crypt:storage/gitea/backup/`、`GITEA_BACKUP_DIR` で変更可）へ保存・世代削除する。`gitea` と `rclone` に依存 |
 
 ### 1. `compose.override.yaml` で有効化する
 
-`compose.override.yaml` で、`include:` の見出し行と使いたいアドオンの行のコメントを外します。
+`compose.override.yaml` で、`include:` の見出し行と使いたいアドオンの行のコメントを外します。`addons/gitea/storage.yaml` と `addons/gitea/backup.yaml` を使う場合は、`addons/gitea/gitea.yaml` と `addons/rclone/rclone.yaml` の両方も有効にしてください。
 
 ```yaml
 include:
   - addons/tailscale/tailscale.yaml
   - addons/gitea/gitea.yaml
   - addons/rclone/rclone.yaml
+  - addons/gitea/storage.yaml  # gitea と rclone の両方が必要
+  - addons/gitea/backup.yaml   # gitea と rclone の両方が必要
 ```
 
-`rclone` アドオンを使う場合は、同じ `compose.override.yaml` の `services.app` 配下で `volumes:` の見出し行とストレージのマウント行のコメントも外します（`app` コンテナ内では `/mnt/storage/app` として参照できます。`gitea` アドオン側は自動でマウントするため追加設定は不要です）。
+`rclone` アドオンのストレージを `app` から使う場合は、同じ `compose.override.yaml` の `services.app` 配下で、`volumes:` のマウント行と `depends_on:` のコメントも外します。`./addons/rclone/storage/app` のみを `/mnt/storage/app` としてマウントするため、`app` から `gitea/` 配下は見えません。また `depends_on` により `rclone-mount` の起動完了（healthy）を待ち、`rclone-mount` 再起動時は `app` も連動して再起動します。
 
 ```yaml
 services:
   app:
     volumes:
-      - ./addons/rclone/storage:/mnt/storage:rslave
+      - ./addons/rclone/storage/app:/mnt/storage/app
+    depends_on:
+      rclone-mount:
+        condition: service_healthy
+        restart: true
 ```
 
 `gitea` アドオンを `tailscale` アドオンなしで単独有効化する場合、`compose.yaml` の `dind` は Orca 用ポートのみを公開しているため、Gitea（`3000/TCP`）へ接続するには `tailscale` アドオンを併用するか、`compose.override.yaml` で `dind` にホスト側の待受ポートを追加します（例: ローカルのみへ公開する場合）。
@@ -197,10 +205,10 @@ services:
 
 ### 2. rclone の初期設定（cloud リモート・crypt リモート）
 
-`gitea` アドオンと `rclone` アドオンは、rclone 設定ボリューム（`rclone_config`）に `crypt` という名前の crypt リモートが設定されている前提で動きます。初回は起動する前に、対象アドオンを `include:` で有効化したうえで次のコマンドで対話設定します（`gitea` アドオンのみ使う場合は `rclone-mount-app` を `rclone-mount-gitea` に置き換えてください）。
+`rclone` アドオンは、rclone 設定ボリューム（`rclone_config`）に `crypt` という名前の crypt リモートが設定されている前提で動きます。初回は起動する前に `addons/rclone/rclone.yaml` を `include:` で有効化したうえで、次のコマンドで対話設定します。
 
 ```bash
-docker compose run --rm --entrypoint rclone rclone-mount-app config
+docker compose run --rm --entrypoint rclone rclone-mount config
 ```
 
 対話プロンプトで次の順に作成します。
@@ -209,6 +217,8 @@ docker compose run --rm --entrypoint rclone rclone-mount-app config
 2. その cloud リモートを対象とする **crypt リモート**を、名前 **`crypt`** で作成する
 
 設定（crypt リモートのパスワードを含む）は rclone 設定ボリューム（`rclone_config`）の中にのみ保存されます。`docker compose down -v` などでボリュームを削除する前に、パスワードを別途控えておいてください。
+
+`rclone-mount` の VFS キャッシュモードは環境変数 `RCLONE_VFS_CACHE_MODE`（既定 `full`）で変更でき、キャッシュは `rclone_cache` ボリュームに保存されます。既定の `full` ではクラウドへの転送は書き込み完了後に非同期で行われるため、書き込み直後にコンテナを停止すると未転送のデータが残る場合があります。
 
 ### 3. 起動・反映と無効化
 
@@ -226,10 +236,10 @@ docker compose up -d --wait --remove-orphans
 
 ### 4. Gitea の自動バックアップとリストア
 
-`gitea` アドオンを有効にして起動すると、`gitea-dump` が自動でバックアップを行います。
+`addons/gitea/backup.yaml` を `addons/gitea/gitea.yaml`・`addons/rclone/rclone.yaml` と併せて有効にして起動すると、`gitea-dump` が自動でバックアップを行います。
 
-- `gitea` の起動完了と `rclone-mount-gitea` のマウント完了（healthcheck が healthy）を待ってから起動し、直後と以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに、Gitea ダンプ（`gitea-dump-<UTC>.zip`）を `GITEA_BACKUP_DIR`（既定 `/mnt/storage/gitea/backup` ＝ `crypt:storage/gitea/backup/`）へ直接保存します。
-- `rclone-mount-gitea` は VFS キャッシュモード `minimal` でマウントするため、書き込みが成功した時点でクラウドへの転送も完了しています。保存に成功すると、`GITEA_BACKUP_RETENTION_DAYS`（既定 `30`）日より古いダンプを削除します。ストレージが未マウントの回は失敗として扱います。
+- `gitea` の起動完了と `rclone-mount` のマウント完了（healthcheck が healthy）を待ってから起動し（`rclone-mount` 再起動時は連動して再起動）、直後と以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに、Gitea ダンプ（`gitea-dump-<UTC>.zip`）を `GITEA_BACKUP_DIR`（既定 `/mnt/storage/gitea/backup` ＝ `crypt:storage/gitea/backup/`）へ保存します。
+- 実行前に `/proc/mounts` で `/mnt/storage/gitea` が `fuse.rclone` としてマウントされているかを確認し、未マウントの回は失敗として扱います。保存に成功すると、`GITEA_BACKUP_RETENTION_DAYS`（既定 `30`）日より古いダンプを削除します。なお、`rclone-mount` の既定の VFS キャッシュモード `full` では、ファイル書き込み完了後にクラウドへの転送が非同期で行われます。
 - `.env` や起動時の環境変数で以下を変更できます。
   - `GITEA_BACKUP_DIR`: バックアップ先のコンテナ内パス（既定 `/mnt/storage/gitea/backup`。クラウドへ保存されるよう `/mnt/storage/gitea` 配下を指定）
   - `GITEA_BACKUP_INTERVAL`: `sleep` に渡すバックアップ間隔（例: `24h`、既定 `24h`）

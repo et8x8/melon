@@ -1,12 +1,13 @@
-# app 向けに、crypt:storage/app をストレージ（addons/rclone/storage/app）へマウントする rclone-mount-app（UID/GID は PUID / PGID、既定 1001）のアドオン。
+# app と gitea で共用する rclone アドオン。crypt:storage 全体を addons/rclone/storage へマウントする（UID/GID は PUID / PGID 既定 1001、umask 007）。
+# VFS キャッシュモードは環境変数 RCLONE_VFS_CACHE_MODE（既定 full。キャッシュは rclone_cache ボリュームに保存）で変更できる。
 # 事前に rclone 設定ボリューム（rclone_config）へ cloud リモートと crypt リモートを対話設定する:
-#   docker compose run --rm --entrypoint rclone rclone-mount-app config
-# app から参照するには compose.override.yaml の services.app.volumes で ./addons/rclone/storage:/mnt/storage:rslave を有効化する。
+#   docker compose run --rm --entrypoint rclone rclone-mount config
+# app から参照するには compose.override.yaml の services.app で volumes（./addons/rclone/storage/app:/mnt/storage/app）と depends_on（rclone-mount）を有効化する。
 services:
-  rclone-mount-app:
+  rclone-mount:
     image: rclone/rclone:1.76.1
     entrypoint: [sh, -c]
-    command: ["fusermount3 -uz /mnt/storage/app 2>/dev/null; mkdir -p /mnt/storage/app && exec rclone mount crypt:storage/app /mnt/storage/app --allow-other --default-permissions --uid ${PUID:-1001} --gid ${PGID:-1001} --umask 077 --vfs-cache-mode writes"]
+    command: ["fusermount3 -uz /mnt/rclone/storage 2>/dev/null; mkdir -p /mnt/rclone/storage && exec rclone mount crypt:storage /mnt/rclone/storage --allow-other --default-permissions --uid ${PUID:-1001} --gid ${PGID:-1001} --umask 007 --vfs-cache-mode ${RCLONE_VFS_CACHE_MODE:-full}"]
     devices:
       - /dev/fuse
     cap_add:
@@ -15,7 +16,16 @@ services:
       - apparmor:unconfined
     volumes:
       - rclone_config:/config/rclone
-      - ./storage:/mnt/storage:rshared
+      - rclone_cache:/root/.cache/rclone
+      - .:/mnt/rclone:rshared
+    healthcheck:
+      test: ["CMD", "mountpoint", "-q", "/mnt/rclone/storage"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
 volumes:
   rclone_config:
+  rclone_cache:
