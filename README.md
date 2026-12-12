@@ -228,11 +228,11 @@ docker compose up -d --wait --remove-orphans
 
 `gitea` アドオンを有効にして起動すると、`gitea-dump` が自動でバックアップを行います。
 
-- `gitea` が起動完了（healthy）した直後（ストレージのマウントを最大 60 秒待機）と、以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに、Gitea ダンプ（`gitea-dump-<UTC>.zip`）を `rclone-mount-gitea` のマウント先（`/mnt/storage/gitea/backup/` ＝ `crypt:storage/gitea/backup/`）へ直接保存します。
-- `rclone-mount-gitea` は VFS キャッシュモード `minimal` でマウントするため、書き込みが成功した時点でクラウドへの転送も完了しています。保存に成功すると、`GITEA_BACKUP_RETENTION_DAYS`（既定 `30`）日より古いダンプを削除します。ストレージが未マウントの回はバックアップをスキップします。
-- `.env` や起動時の環境変数で以下を変更できます（不正な値を指定すると `gitea-dump` はエラーで終了します）。
-  - `GITEA_BACKUP_INTERVAL`: 正の整数＋任意単位 `s` / `m` / `h` / `d`（既定 `24h`）
-  - `GITEA_BACKUP_RETENTION_DAYS`: 正の整数（既定 `30`）
+- `gitea` の起動完了と `rclone-mount-gitea` のマウント完了（healthcheck が healthy）を待ってから起動し、直後と以後 `GITEA_BACKUP_INTERVAL`（既定 `24h`）ごとに、Gitea ダンプ（`gitea-dump-<UTC>.zip`）を `rclone-mount-gitea` のマウント先（`/mnt/storage/gitea/backup/` ＝ `crypt:storage/gitea/backup/`）へ直接保存します。
+- `rclone-mount-gitea` は VFS キャッシュモード `minimal` でマウントするため、書き込みが成功した時点でクラウドへの転送も完了しています。保存に成功すると、`GITEA_BACKUP_RETENTION_DAYS`（既定 `30`）日より古いダンプを削除します。ストレージが未マウントの回は失敗として扱います。
+- `.env` や起動時の環境変数で以下を変更できます。
+  - `GITEA_BACKUP_INTERVAL`: `sleep` に渡すバックアップ間隔（例: `24h`、既定 `24h`）
+  - `GITEA_BACKUP_RETENTION_DAYS`: バックアップの保持日数（既定 `30`）
 
 すぐにバックアップを取りたい場合は、`gitea-dump` を再起動します。
 

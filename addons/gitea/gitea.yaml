@@ -3,8 +3,8 @@
 # Gitea ダンプを自動で取得してマウント先の backup/ に保存する gitea-dump を同梱する。
 # 事前に rclone 設定ボリューム（rclone_config）へ cloud リモートと crypt リモートを対話設定する:
 #   docker compose run --rm --entrypoint rclone rclone-mount-gitea config
-# バックアップは起動時（マウントを最大 60 秒待機）と、以後 GITEA_BACKUP_INTERVAL（正の整数＋任意単位 s/m/h/d、既定 24h）ごとに自動で行い、crypt:storage/gitea/backup/ に保存する。
-# 保存に成功したとき、GITEA_BACKUP_RETENTION_DAYS（正の整数、既定 30）日より古いダンプを削除する。
+# バックアップは gitea と rclone-mount-gitea の healthy を待って起動した直後と、以後 GITEA_BACKUP_INTERVAL（sleep に渡す間隔、既定 24h）ごとに自動で行い、crypt:storage/gitea/backup/ に保存する。
+# 保存に成功したとき、GITEA_BACKUP_RETENTION_DAYS（日数、既定 30）日より古いダンプを削除する。
 # すぐにバックアップを取るには docker compose restart gitea-dump を実行する。
 services:
   gitea:
@@ -37,6 +37,13 @@ services:
     volumes:
       - rclone_config:/config/rclone
       - ./storage:/mnt/storage:rshared
+    healthcheck:
+      test: ["CMD", "mountpoint", "-q", "/mnt/storage/gitea"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   gitea-dump:
     image: gitea/gitea:28.4.0-rootless
@@ -44,65 +51,26 @@ services:
       gitea:
         condition: service_healthy
       rclone-mount-gitea:
-        condition: service_started
+        condition: service_healthy
+    init: true
     entrypoint: [sh, -c]
     command:
       - |
+        set -o pipefail
         dir=/mnt/storage/gitea/backup
-        tmp=/tmp/gitea-dump
-        part=
-        case "$$GITEA_BACKUP_RETENTION_DAYS" in
-          ''|[!1-9]*|*[!0-9]*)
-            echo "gitea-dump: GITEA_BACKUP_RETENTION_DAYS must be a positive integer: '$$GITEA_BACKUP_RETENTION_DAYS'" >&2
-            exit 1 ;;
-        esac
-        case "$$GITEA_BACKUP_INTERVAL" in
-          ''|[!1-9]*|*[!0-9smhd]*|*[smhd]?*)
-            echo "gitea-dump: GITEA_BACKUP_INTERVAL must be a positive integer with an optional unit s, m, h or d: '$$GITEA_BACKUP_INTERVAL'" >&2
-            exit 1 ;;
-        esac
-        stop() {
-          trap '' TERM INT
-          kill -TERM 0 2>/dev/null
-          wait
-          if [ -n "$$part" ]; then rm -f "$$part"; fi
-          rm -rf "$$tmp"
-          exit 0
-        }
-        trap stop TERM INT
-        backup() {
+        while :; do
           name="gitea-dump-$$(date -u +%Y%m%dT%H%M%SZ).zip"
-          if ! mountpoint -q /mnt/storage/gitea; then
-            echo "gitea-dump: /mnt/storage/gitea is not mounted; skipped $$name" >&2
-            return
-          fi
-          rm -rf "$$tmp"
-          if ! mkdir -p "$$dir" "$$tmp" /var/lib/gitea/git/repositories; then
-            echo "gitea-dump: failed to create directories; skipped $$name" >&2
-            return
-          fi
-          part="$$dir/$$name.part"
-          (set -o pipefail; gitea dump -c /etc/gitea/app.ini --tempdir "$$tmp" --type zip --file - | cp /dev/stdin "$$part") &
-          if wait $$! && mv "$$part" "$$dir/$$name"; then
-            part=
+          if mountpoint -q /mnt/storage/gitea && mkdir -p "$$dir" /var/lib/gitea/git/repositories \
+            && rm -f "$$dir"/gitea-dump-*.zip.part /tmp/gitea-db.sql* \
+            && gitea dump -c /etc/gitea/app.ini --tempdir /tmp --type zip --file - | cp /dev/stdin "$$dir/$$name.part" \
+            && mv "$$dir/$$name.part" "$$dir/$$name"; then
             echo "gitea-dump: created $$name"
-            find "$$dir" -maxdepth 1 -type f -name "gitea-dump-*.zip" -mmin +$$((GITEA_BACKUP_RETENTION_DAYS * 1440)) -exec rm -f {} + \
-              || echo "gitea-dump: failed to delete old dumps" >&2
+            find "$$dir" -maxdepth 1 -type f -name "gitea-dump-*.zip" -mmin +$$((GITEA_BACKUP_RETENTION_DAYS * 1440)) -exec rm -f {} +
           else
-            rm -f "$$part"
-            part=
+            rm -f "$$dir/$$name.part"
             echo "gitea-dump: failed to create $$name" >&2
           fi
-          rm -rf "$$tmp"
-        }
-        i=0
-        while ! mountpoint -q /mnt/storage/gitea && [ $$i -lt 60 ]; do
-          sleep 1 & wait $$!
-          i=$$((i + 1))
-        done
-        while :; do
-          backup
-          sleep "$$GITEA_BACKUP_INTERVAL" & wait $$!
+          sleep "$$GITEA_BACKUP_INTERVAL" || exit 1
         done
     environment:
       GITEA_BACKUP_INTERVAL: ${GITEA_BACKUP_INTERVAL:-24h}
