@@ -1,5 +1,10 @@
 # dind とネットワーク名前空間を共有して Gitea（rootless、SSH 無効）を動かすアドオン。
-# ストレージ（./storage）を /mnt/storage にマウントする（rclone-mount-gitea 未併用時は空になる）。
+# crypt:storage/gitea をストレージ（./storage/gitea）へマウントする rclone-mount-gitea と、
+# gitea_data・gitea_config を crypt:backup/gitea_* へ同期する rclone-backup-gitea（backup プロファイル）を同梱する。
+# 事前に rclone 設定ボリューム（rclone_config）へ cloud リモートと crypt リモートを対話設定する:
+#   docker compose run --rm --entrypoint rclone rclone-mount-gitea config
+# バックアップは実行時のみ以下で起動する:
+#   docker compose --profile backup run --rm rclone-backup-gitea
 services:
   gitea:
     image: gitea/gitea:28.4.0-rootless
@@ -11,6 +16,32 @@ services:
       - gitea_config:/etc/gitea
       - ../../storage:/mnt/storage:rslave
 
+  rclone-mount-gitea:
+    image: rclone/rclone:1.76.1
+    entrypoint: [sh, -c]
+    command: ["fusermount3 -uz /mnt/storage/gitea 2>/dev/null; mkdir -p /mnt/storage/gitea && exec rclone mount crypt:storage/gitea /mnt/storage/gitea --allow-other --default-permissions --uid 1000 --gid 1000 --umask 077 --vfs-cache-mode writes"]
+    devices:
+      - /dev/fuse
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+    volumes:
+      - rclone_config:/config/rclone
+      - ../../storage:/mnt/storage:rshared
+
+  rclone-backup-gitea:
+    image: rclone/rclone:1.76.1
+    profiles:
+      - backup
+    entrypoint: [sh, -c]
+    command: ["rclone sync /backup/gitea_data crypt:backup/gitea_data --links && rclone sync /backup/gitea_config crypt:backup/gitea_config --links"]
+    volumes:
+      - rclone_config:/config/rclone
+      - gitea_data:/backup/gitea_data:ro
+      - gitea_config:/backup/gitea_config:ro
+
 volumes:
   gitea_data:
   gitea_config:
+  rclone_config:

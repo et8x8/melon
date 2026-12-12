@@ -7,10 +7,7 @@
 # include:
 #   - addons/tailscale/tailscale.yaml
 #   - addons/gitea/gitea.yaml
-#   - addons/rclone/rclone-mount-app.yaml
-#   - addons/rclone/rclone-mount-gitea.yaml
-#   - addons/rclone/rclone-backup.yaml
-#   - addons/rclone/rclone-backup-gitea.yaml
+#   - addons/rclone/rclone.yaml
 
 services:
   app:
@@ -32,5 +29,5 @@ services:
     # volumes:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
-    #   # rclone-mount-app を使う場合に有効化する（app 内では /mnt/storage/app として参照できる）
+    #   # rclone アドオンを使う場合に有効化する（app 内では /mnt/storage/app として参照できる）
     #   - ./storage:/mnt/storage:rslave
