@@ -1,10 +1,7 @@
-# app 向けに、crypt:storage/app をストレージ（addons/rclone/storage/app）へマウントする rclone-mount-app（UID/GID は PUID / PGID、既定 1001）と、
-# 本体の home ボリュームを crypt:backup/home へ同期する rclone-backup（backup プロファイル）をまとめたアドオン。
+# app 向けに、crypt:storage/app をストレージ（addons/rclone/storage/app）へマウントする rclone-mount-app（UID/GID は PUID / PGID、既定 1001）のアドオン。
 # 事前に rclone 設定ボリューム（rclone_config）へ cloud リモートと crypt リモートを対話設定する:
 #   docker compose run --rm --entrypoint rclone rclone-mount-app config
 # app から参照するには compose.override.yaml の services.app.volumes で ./addons/rclone/storage:/mnt/storage:rslave を有効化する。
-# バックアップは実行時のみ以下で起動する:
-#   docker compose --profile backup run --rm rclone-backup
 services:
   rclone-mount-app:
     image: rclone/rclone:1.76.1
@@ -19,15 +16,6 @@ services:
     volumes:
       - rclone_config:/config/rclone
       - ./storage:/mnt/storage:rshared
-
-  rclone-backup:
-    image: rclone/rclone:1.76.1
-    profiles:
-      - backup
-    command: [sync, /backup/home, "crypt:backup/home", --links]
-    volumes:
-      - rclone_config:/config/rclone
-      - home:/backup/home:ro
 
 volumes:
   rclone_config:
