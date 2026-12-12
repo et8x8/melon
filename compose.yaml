@@ -76,7 +76,7 @@ services:
   # Docker デーモン（公式 docker:dind イメージ）。公式イメージの要件として特権で動かす。
   # app がこのネットワーク名前空間を共有する。Docker の TLS（2376）はホストへ公開しない
   dind:
-    image: docker:${DIND_VERSION:-29.10.1}-dind
+    image: docker:${DIND_VERSION:-29.10.2}-dind
     depends_on:
       app-init:
         condition: service_completed_successfully

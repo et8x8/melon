@@ -224,7 +224,7 @@ RUN set -eux; \
 # npm 12 では `allow-scripts` に指定したパッケージのみインストールスクリプトが実行される。
 # 本パッケージの postinstall は bin/claude.exe スタブをネイティブバイナリで置き換えるため、
 # ここで許可している。
-ARG CLAUDE_CODE_VERSION=2.1.341
+ARG CLAUDE_CODE_VERSION=2.1.345
 RUN set -eux; \
     NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
       --allow-scripts=@anthropic-ai/claude-code \
@@ -240,7 +240,7 @@ RUN set -eux; \
 # インストーラーがサポートする変数。パッケージは /opt/agents/.codex に配置し、
 # 実行時の `melon` ユーザーの CODEX_HOME はデフォルトの ~/.codex のままとする。
 # `melon` から読み取り・実行できるよう、最後にアクセス権を付与する）
-ARG CODEX_VERSION=rust-v0.175.0
+ARG CODEX_VERSION=rust-v0.177.1
 RUN set -eux; \
     CODEX_NON_INTERACTIVE=1 \
     CODEX_RELEASE="${CODEX_VERSION}" \
