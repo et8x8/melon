@@ -30,4 +30,4 @@ services:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
     #   # rclone アドオンを使う場合に有効化する（app 内では /mnt/storage/app として参照できる）
-    #   - ./storage:/mnt/storage:rslave
+    #   - ./addons/rclone/storage:/mnt/storage:rslave
