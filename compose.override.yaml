@@ -17,6 +17,12 @@ services:
       additional_contexts:
         melon-base: "service:app-init"
 
+    # rclone アドオンで app に /mnt/storage/app をマウントする例（詳細は addons/rclone/README.md）
+    # extends:
+    #   file: addons/rclone/client.yaml
+    #   service: client
+    # entrypoint: [mount-storage.sh, app, melon-entrypoint.sh]
+
     # ボリュームマウントの追加例
     # ホスト側のファイル権限が合わない場合は、.env などで PUID / PGID をホストユーザーに合わせると解消できます。
     # volumes:

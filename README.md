@@ -166,7 +166,7 @@ docker compose up -d --wait
 | アドオン | 概要 |
 |---|---|
 | [Tailscale](addons/tailscale/README.md) | `dind` とネットワーク名前空間を共有して Tailscale を動かす |
-| [rclone](addons/rclone/README.md) | rclone のイメージと設定ボリュームを提供し、手動実行や他アドオンの土台にする |
+| [rclone](addons/rclone/README.md) | クラウドストレージを `app` の `/mnt/storage/app` にマウントして直接読み書きする |
 
 ## よく使う操作
 
