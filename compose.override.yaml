@@ -16,9 +16,8 @@ services:
       additional_contexts:
         melon-base: "service:app-init"
 
-    # 環境変数の上書き・追加例（タイムゾーンの既定値は UTC です）
+    # 環境変数の上書き・追加例
     # environment:
-    #   TZ: Asia/Tokyo
     #   GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-}
     #   GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-}
 
