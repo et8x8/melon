@@ -1,5 +1,5 @@
 # dind とネットワーク名前空間を共有して Tailscale を動かすアドオン。
-# .env などで TS_AUTHKEY を指定して起動する（状態は tailscale_state ボリュームに永続化される）。
+# addons/tailscale/.env（またはルートの .env）で TS_AUTHKEY を指定して起動する（状態は tailscale_state ボリュームに永続化される）。
 services:
   tailscale:
     image: tailscale/tailscale:v1.104.7
