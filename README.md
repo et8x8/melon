@@ -125,7 +125,7 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 
 ## 設定（環境変数）
 
-`compose.yaml` で変更できる環境変数は以下のとおりです。リポジトリルートの `.env.example` を `.env` にコピーして、変更したい項目を設定して使うこともできます。起動時にシェルで指定した環境変数（例: クイックスタートの `ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose up ...`）は、`.env` の値より優先されます。
+`compose.yaml` で変更できる環境変数は以下のとおりです。リポジトリルートの `env.example` を `.env` にコピーして、変更したい項目を設定して使うこともできます。起動時にシェルで指定した環境変数（例: クイックスタートの `ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose up ...`）は、`.env` の値より優先されます。
 
 | 環境変数 | 既定値 | 説明 |
 |---|---|---|
@@ -158,7 +158,7 @@ docker compose up -d --wait
 
 ## アドオン
 
-`addons/` 以下に、機能ごとに分けたアドオンファイルを用意しています。必要なものだけを `compose.override.yaml` の `include:` で取り込んで使えます。アドオンごとの環境変数は、各アドオンのディレクトリにある `.env.example` にまとめています。
+`addons/` 以下に、機能ごとに分けたアドオンファイルを用意しています。必要なものだけを `compose.override.yaml` の `include:` で取り込んで使えます。アドオンごとの環境変数は、各アドオンのディレクトリにある `env.example` にまとめています。
 
 | ファイル | サービス | 役割 |
 |---|---|---|
@@ -178,10 +178,10 @@ Tailscale アドオンを初回起動する前に、`addons/tailscale/.env` で�
 `addons/tailscale/.env` がまだ無い場合は、テンプレートをコピーして作成します。
 
 ```bash
-cp addons/tailscale/.env.example addons/tailscale/.env
+cp addons/tailscale/env.example addons/tailscale/.env
 ```
 
-`addons/tailscale/.env` に認証キーを設定します。
+`addons/tailscale/.env` で `TS_AUTHKEY` の行のコメントを外し、認証キーを設定します。
 
 ```dotenv
 TS_AUTHKEY=<認証キー>
