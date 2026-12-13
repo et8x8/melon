@@ -125,7 +125,7 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 
 ## 設定（環境変数）
 
-`compose.yaml` で変更できる環境変数は以下のとおりです。
+`compose.yaml` で変更できる環境変数は以下のとおりです。リポジトリルートの `env.example` を `.env` にコピーして、変更したい項目を設定して使うこともできます。起動時にシェルで指定した環境変数（例: クイックスタートの `ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose up ...`）は、`.env` の値より優先されます。
 
 | 環境変数 | 既定値 | 説明 |
 |---|---|---|
@@ -133,20 +133,20 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 | `ORCA_BIND_ADDRESS` | `127.0.0.1` | ホスト側で Orca サーバーのポートを公開するバインドアドレス（コンテナ内の待受アドレスを決める `ORCA_BIND` とは別物）。別端末から接続する場合は特定の IP または `0.0.0.0` を指定 |
 | `ORCA_PORT` | `6769` | ホストへ公開する Orca サーバーのポート番号 |
 | `PUID` / `PGID` | 未指定時は `1001` / `1001` | コンテナ内ユーザー `melon` の UID / GID（`0` は指定不可）。ホストのディレクトリを追加マウントする際などに指定（例: `PUID=$(id -u) PGID=$(id -g)`） |
-| `DIND_VERSION` | `29.10.2` | `dind` サイドカーに使う公式 `docker:<version>-dind` イメージのバージョン |
+| `TZ` | `UTC` | `app` コンテナのタイムゾーン（例: `Asia/Tokyo`）。詳細は下の「[タイムゾーン](#タイムゾーン)」を参照 |
 | `ANTHROPIC_API_KEY` | （空） | 任意。Claude Code / OpenCode で Anthropic の API キー認証を使う場合に指定 |
 | `OPENAI_API_KEY` | （空） | 任意。Codex CLI / OpenCode で OpenAI の API キー認証を使う場合に指定 |
 | `GH_TOKEN` | （空） | 任意。GitHub CLI のトークンを環境変数で渡す場合に指定 |
 
 ### タイムゾーン
 
-`app` コンテナのタイムゾーンは既定で UTC です。別のタイムゾーンを使いたい場合は、`compose.override.yaml` の `app` サービスの `environment` で環境変数 `TZ`（例: `TZ: Asia/Tokyo`）を指定して上書きできます（`TZ` を参照するコマンド・ランタイムに適用されます）。なお、`dind` サイドカーも UTC です。
+`app` コンテナのタイムゾーンは既定で UTC です。変更する場合は、リポジトリルートの `.env` または起動時の環境変数で `TZ`（例: `TZ=Asia/Tokyo`）を指定します（`TZ` を参照するコマンド・ランタイムに適用されます）。ホストのシェルで `TZ` を `export` している場合は、その値が `.env` の `TZ` より優先されます。なお、`dind` サイドカーは UTC のままです。
 
 ## カスタマイズ
 
 `compose.yaml` や `Dockerfile` 本体を編集せずに、以下のファイルで設定やイメージを任意に上書き・カスタマイズできます。
 
-- `compose.override.yaml`: 環境変数やボリュームマウントなどの設定を上書き・追加します（`docker compose` 実行時に自動で読み込まれます）。
+- `compose.override.yaml`: ボリュームマウントやポート設定などを上書き・追加します（`docker compose` 実行時に自動で読み込まれます）。
 - `Dockerfile.local`: ベースイメージに任意のパッケージやツールを追加します。
 
 変更を反映するには、リポジトリルートでビルドして起動します。
@@ -155,6 +155,14 @@ API キー方式で使う場合は、起動時の環境変数 `ANTHROPIC_API_KEY
 docker compose build
 docker compose up -d --wait
 ```
+
+## アドオン
+
+`addons/` 以下に、機能ごとに分けたアドオンファイルを用意しています。必要なものだけをリポジトリルートの `compose.override.yaml` の `include:` で取り込んで使えます。アドオン固有の環境変数は各アドオンのディレクトリにある `env.example` にあり、詳しい使い方は各アドオンの README を参照してください。
+
+| アドオン | 概要 |
+|---|---|
+| [Tailscale](addons/tailscale/README.md) | `dind` とネットワーク名前空間を共有して Tailscale を動かす |
 
 ## よく使う操作
 

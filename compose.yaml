@@ -46,6 +46,8 @@ services:
       PGID: ${PGID:-}
       # クライアントから接続するアドレス（Tailscale IP・LAN IP・ドメイン等）を指定
       ORCA_PAIRING_ADDRESS: ${ORCA_PAIRING_ADDRESS:-127.0.0.1}
+      # 任意: app コンテナのタイムゾーン（例: Asia/Tokyo）
+      TZ: ${TZ:-UTC}
       # 任意: API キー方式で使う場合のみホスト環境から引き渡す
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -76,7 +78,7 @@ services:
   # Docker デーモン（公式 docker:dind イメージ）。公式イメージの要件として特権で動かす。
   # app がこのネットワーク名前空間を共有する。Docker の TLS（2376）はホストへ公開しない
   dind:
-    image: docker:${DIND_VERSION:-29.10.2}-dind
+    image: docker:29.10.2-dind
     depends_on:
       app-init:
         condition: service_completed_successfully
