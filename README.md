@@ -156,6 +156,43 @@ docker compose build
 docker compose up -d --wait
 ```
 
+## アドオン
+
+`addons/` 以下に、機能ごとに分けたアドオンファイルを用意しています。必要なものだけを `compose.override.yaml` の `include:` で取り込んで使えます。
+
+| ファイル | サービス | 役割 |
+|---|---|---|
+| `addons/tailscale/tailscale.yaml` | `tailscale` | `dind` とネットワーク名前空間を共有して Tailscale を動かす（環境変数 `TS_AUTHKEY`、状態は `tailscale_state` ボリュームに永続化） |
+
+### 1. `compose.override.yaml` で有効化する
+
+`compose.override.yaml` で、`include:` の見出し行と使いたいアドオンの行のコメントを外します。
+
+```yaml
+include:
+  - addons/tailscale/tailscale.yaml
+```
+
+Tailscale アドオンを初回起動する前に、リポジトリルートの `.env` などで環境変数 `TS_AUTHKEY` を指定します（状態は `tailscale_state` ボリュームに永続化されます）。
+
+```dotenv
+TS_AUTHKEY=<認証キー>
+```
+
+### 2. 起動・反映と無効化
+
+設定後、リポジトリルートで起動・反映します。
+
+```bash
+docker compose up -d --wait
+```
+
+アドオンを無効化する場合は、`compose.override.yaml` で該当行をコメントアウトしたうえで `--remove-orphans` を付けて実行し、既存のアドオンコンテナも停止・削除します。
+
+```bash
+docker compose up -d --wait --remove-orphans
+```
+
 ## よく使う操作
 
 ```bash

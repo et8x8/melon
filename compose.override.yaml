@@ -3,6 +3,10 @@
 # 変更後は `docker compose up -d` で反映できます
 # （Dockerfile.local を変更した場合は `docker compose build` が必要です）。
 
+# アドオンの有効化例（必要な行だけコメントを外す。詳細は README.md と各ファイルを参照）
+# include:
+#   - addons/tailscale/tailscale.yaml
+
 services:
   app:
     image: melon-local:latest
@@ -23,16 +27,3 @@ services:
     # volumes:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
-
-  # Tailscale サービスの追加例
-  # tailscale:
-  #   image: tailscale/tailscale:v1.104.7
-  #   network_mode: "service:dind"
-  #   environment:
-  #     TS_AUTHKEY: ${TS_AUTHKEY:-}
-  #     TS_STATE_DIR: /var/lib/tailscale
-  #   volumes:
-  #     - tailscale_state:/var/lib/tailscale
-
-# volumes:
-#   tailscale_state:
