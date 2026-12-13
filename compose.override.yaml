@@ -6,6 +6,7 @@
 # アドオンの有効化例（必要な行だけコメントを外す。詳細は各アドオンの README.md を参照）
 # include:
 #   - addons/tailscale/tailscale.yaml
+#   - addons/rclone/rclone.yaml
 
 services:
   app:

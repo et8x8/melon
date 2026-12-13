@@ -1,0 +1,11 @@
+# rclone のイメージと設定ボリューム（rclone_config）を提供するアドオン。手動実行や他のアドオンからの extends の土台として使う。
+# profiles により docker compose up では起動せず、docker compose run で実行する（詳細は同じディレクトリの README.md を参照）。
+services:
+  rclone:
+    image: rclone/rclone:1.76.1
+    profiles: [rclone]
+    volumes:
+      - rclone_config:/config/rclone
+
+volumes:
+  rclone_config:
