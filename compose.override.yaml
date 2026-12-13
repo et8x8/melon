@@ -1,5 +1,5 @@
-# compose.yaml を直接編集せずに、環境変数やボリュームマウントなどを
-# 任意で上書き・追加するための設定ファイルです。
+# compose.yaml を直接編集せずに、ボリュームマウントやポート設定などを
+# 任意で上書き・追加するための設定ファイルです（環境変数は .env で指定します）。
 # 変更後は `docker compose up -d` で反映できます
 # （Dockerfile.local を変更した場合は `docker compose build` が必要です）。
 
@@ -16,13 +16,12 @@ services:
       additional_contexts:
         melon-base: "service:app-init"
 
-    # 環境変数の上書き・追加例
-    # environment:
-    #   GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-}
-    #   GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-}
-
     # ボリュームマウントの追加例
     # ホスト側のファイル権限が合わない場合は、.env などで PUID / PGID をホストユーザーに合わせると解消できます。
     # volumes:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
+
+  # Orca のポートをホストへ公開しない例（Tailscale 経由だけで接続する場合など）
+  # dind:
+  #   ports: !reset []
