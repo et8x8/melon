@@ -129,6 +129,42 @@ services:
       start_interval: 2s
     restart: unless-stopped
 
+  # dind の停止中コンテナ・未使用ネットワーク・未使用イメージ・ビルドキャッシュのうち、作成・登録・最終使用から DIND_PRUNE_UNTIL を超えたものを定期的に削除する。
+  # 起動直後に 1 回実行し、以後 DIND_PRUNE_INTERVAL ごとに実行する
+  dind-prune:
+    image: docker:29.10.2-cli
+    init: true
+    network_mode: "service:dind"
+    depends_on:
+      dind:
+        condition: service_healthy
+    environment:
+      DIND_PRUNE_UNTIL: ${DIND_PRUNE_UNTIL:-168h}
+      DIND_PRUNE_INTERVAL: ${DIND_PRUNE_INTERVAL:-24h}
+      DOCKER_HOST: tcp://localhost:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
+    volumes:
+      - dind_certs_client:/certs/client:ro
+    command:
+      - sh
+      - -c
+      - |
+        case "$${DIND_PRUNE_INTERVAL%[smhd]}" in
+          "" | 0* | *[!0-9]*)
+            echo "invalid DIND_PRUNE_INTERVAL: $$DIND_PRUNE_INTERVAL (expected e.g. 30m, 24h, 7d)" >&2
+            exit 1
+            ;;
+        esac
+        while :; do
+          echo "$$(date -u +%FT%TZ) prune until=$$DIND_PRUNE_UNTIL"
+          docker system prune --all --force --filter "until=$$DIND_PRUNE_UNTIL" || echo "prune failed" >&2
+          sleep "$$DIND_PRUNE_INTERVAL" || exit 1
+        done
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
 volumes:
   home:
   nix:
