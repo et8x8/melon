@@ -3,7 +3,7 @@
 # 変更後は `docker compose up -d` で反映できます
 # （Dockerfile.local を変更した場合は `docker compose build` が必要です）。
 
-# アドオンの有効化例（必要な行だけコメントを外す。詳細は README.md と各ファイルを参照）
+# アドオンの有効化例（必要な行だけコメントを外す。詳細は各アドオンの README.md を参照）
 # include:
 #   - addons/tailscale/tailscale.yaml
 
@@ -22,6 +22,6 @@ services:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
 
-  # Orca のポートをホストへ公開しない例（Tailscale 経由だけで接続する場合など）
+  # Orca のポートをホストへ公開しない例（Tailscale 経由だけで接続する場合など。詳細は addons/tailscale/README.md）
   # dind:
   #   ports: !reset []
