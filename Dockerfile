@@ -170,7 +170,7 @@ RUN set -eux; \
 
 # Orca（公式手順: Debian/Ubuntu で apt により .deb パッケージをインストール）
 #   https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx
-ARG ORCA_VERSION=v1.4.307
+ARG ORCA_VERSION=v1.4.308
 RUN set -eux; \
     orca_deb="orca-ide_${ORCA_VERSION#v}_${TARGETARCH}.deb"; \
     curl -fL --retry 3 -o "/tmp/${orca_deb}" \
@@ -240,7 +240,7 @@ RUN set -eux; \
 # インストーラーがサポートする変数。パッケージは /opt/agents/.codex に配置し、
 # 実行時の `melon` ユーザーの CODEX_HOME はデフォルトの ~/.codex のままとする。
 # `melon` から読み取り・実行できるよう、最後にアクセス権を付与する）
-ARG CODEX_VERSION=rust-v0.177.3
+ARG CODEX_VERSION=rust-v0.177.4
 RUN set -eux; \
     CODEX_NON_INTERACTIVE=1 \
     CODEX_RELEASE="${CODEX_VERSION}" \
