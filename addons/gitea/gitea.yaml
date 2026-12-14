@@ -1,0 +1,24 @@
+# dind とネットワーク名前空間を共有して Gitea を動かすアドオン。
+# データは gitea_data、設定は gitea_config ボリュームに永続化される（詳細は同じディレクトリの README.md を参照）。
+services:
+  gitea:
+    image: gitea/gitea:28.4.0-rootless
+    network_mode: "service:dind"
+    environment:
+      GITEA__server__HTTP_PORT: ${GITEA_PORT:-3000}
+      GITEA__server__DISABLE_SSH: "true"
+    volumes:
+      - gitea_data:/var/lib/gitea
+      - gitea_config:/etc/gitea
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:${GITEA_PORT:-3000}/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    restart: unless-stopped
+
+volumes:
+  gitea_data:
+  gitea_config:

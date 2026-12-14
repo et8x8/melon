@@ -6,6 +6,7 @@
 # アドオンの有効化例（必要な行だけコメントを外す。詳細は各アドオンの README.md を参照）
 # include:
 #   - addons/tailscale/tailscale.yaml
+#   - addons/gitea/gitea.yaml
 
 services:
   app:
@@ -25,3 +26,9 @@ services:
   # Orca のポートをホストへ公開しない例（Tailscale 経由だけで接続する場合など。詳細は addons/tailscale/README.md）
   # dind:
   #   ports: !reset []
+
+  # ホストのブラウザから Gitea を使う場合にポートを公開する例（GITEA_PORT を変更した場合はポート番号も合わせる。詳細は addons/gitea/README.md）
+  # 上の Orca ポート非公開の例と併用する場合の書き方も addons/gitea/README.md を参照。
+  # dind:
+  #   ports:
+  #     - "127.0.0.1:3000:3000"

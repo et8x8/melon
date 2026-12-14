@@ -166,6 +166,7 @@ docker compose up -d --wait
 | アドオン | 概要 |
 |---|---|
 | [Tailscale](addons/tailscale/README.md) | `dind` とネットワーク名前空間を共有して Tailscale を動かす |
+| [Gitea](addons/gitea/README.md) | `dind` とネットワーク名前空間を共有して Gitea を動かす |
 
 ## よく使う操作
 
