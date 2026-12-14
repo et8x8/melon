@@ -6,7 +6,9 @@ services:
     network_mode: "service:dind"
     environment:
       GITEA__server__HTTP_PORT: ${GITEA_PORT:-3000}
-      GITEA__server__DISABLE_SSH: "true"
+      GITEA__server__DISABLE_SSH: "${GITEA_DISABLE_SSH:-true}"
+      GITEA__server__SSH_DOMAIN: ${GITEA_SSH_DOMAIN:-localhost}
+      GITEA__server__SSH_PORT: ${GITEA_SSH_PORT:-2222}
     volumes:
       - gitea_data:/var/lib/gitea
       - gitea_config:/etc/gitea

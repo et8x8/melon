@@ -23,12 +23,11 @@ services:
     #   - ~/.ssh:/home/melon/.ssh:ro
     #   - ~/.gitconfig:/home/melon/.gitconfig:ro
 
-  # Orca のポートをホストへ公開しない例（Tailscale 経由だけで接続する場合など。詳細は addons/tailscale/README.md）
+  # dind のポート設定（用途に合わせていずれか 1 つの ports: のみコメントを外す）
   # dind:
+  #   # Orca のポートをホストへ公開しない例（Tailscale 経由だけで接続する場合など。詳細は addons/tailscale/README.md）
   #   ports: !reset []
-
-  # ホストのブラウザから Gitea を使う場合にポートを公開する例（GITEA_PORT を変更した場合はポート番号も合わせる。詳細は addons/gitea/README.md）
-  # 上の Orca ポート非公開の例と併用する場合の書き方も addons/gitea/README.md を参照。
-  # dind:
+  #
+  #   # ホスト側で使いたいポートを追加公開する例（Orca のポートを非公開にしたまま追加する場合は ports: !override にする）
   #   ports:
-  #     - "127.0.0.1:3000:3000"
+  #     - "127.0.0.1:<ホストポート>:<コンテナポート>"
