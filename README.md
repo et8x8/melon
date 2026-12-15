@@ -29,6 +29,7 @@ Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI
 | `app-init` | `melon-app-init-1` | 起動時に一度だけ動いて終わる初期化（`/home/melon` と `/nix` の所有権の調整、`dind` と共有するワークスペースの用意） |
 | `dind` | `melon-dind-1` | `app` 内の `docker` コマンドの接続先となる Docker デーモン（公式 `docker:dind` イメージ） |
 | `dind-prune` | `melon-dind-prune-1` | `dind` の停止中コンテナ・未使用ネットワーク・未使用イメージ（タグ付き含む）・ビルドキャッシュのうち、作成・登録・最終使用から `DIND_PRUNE_UNTIL` を超えたものを起動時および `DIND_PRUNE_INTERVAL` ごとに定期削除するコンテナ（ボリュームは対象外） |
+| `rclone` | `melon-rclone-1` | クラウドストレージを NFS で `app` に提供する（既定では起動しない。[クラウドストレージ](#クラウドストレージ) を参照） |
 
 | ボリューム | 実際のボリューム名 | 内容 |
 |---|---|---|
@@ -38,6 +39,8 @@ Orca リモートサーバー（`orca-ide serve`）と AI エージェント CLI
 | `dind_certs_client` | `melon_dind_certs_client` | `dind` が生成する TLS のクライアント証明書 |
 | `dind_data` | `melon_dind_data` | `dind` のイメージ・ビルドキャッシュ・コンテナ |
 | `docker_shared_tmp` | `melon_docker_shared_tmp` | `app` と `dind` が共有する `/tmp`（メモリ上の `tmpfs`） |
+| `rclone_config` | `melon_rclone_config` | `rclone` のリモート設定 |
+| `rclone_cache` | `melon_rclone_cache` | `rclone` のキャッシュ（クラウドへ未転送のファイルを含む） |
 
 ## クイックスタート
 
@@ -159,6 +162,83 @@ docker compose build
 docker compose up -d --wait
 ```
 
+## クラウドストレージ
+
+rclone で設定したクラウドストレージ（リモート `crypt` の `storage` ディレクトリ）を、`app` の `/mnt/storage` に普通のディレクトリとしてマウントして読み書きできます。既定では無効で、有効にした場合だけ `rclone` コンテナが起動し、`app` にマウントのための `SYS_ADMIN` 権限が付与され AppArmor の制限が外れます（`melon` ユーザーで動くプロセスはこの権限を持ちません）。
+
+以下のコマンドはすべてリポジトリルートで実行します。
+
+### 有効化する
+
+`compose.override.yaml` で、`services.app` のクラウドストレージの例（`environment`・`cap_add`・`security_opt`・`depends_on`）と、`services.rclone` の例のコメントを外します。
+
+```yaml
+services:
+  app:
+    # （既存の image / build の設定はそのまま）
+    environment:
+      RCLONE_MOUNT: "1"
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+    depends_on:
+      rclone:
+        condition: service_started
+        restart: true
+
+  rclone:
+    profiles: !reset []
+```
+
+### 初期設定する（起動前に 1 回）
+
+一時コンテナで rclone のリモートを作成します。
+
+```bash
+docker compose run --rm rclone config
+```
+
+次の 2 つのリモートを順に作成します。
+
+1. 保存先クラウドのリモート（名前は任意）
+2. 1 で作成したリモートを対象とする `crypt` リモート（名前は `crypt` 固定）
+
+設定は `rclone_config` ボリュームに保存されます。`crypt` のパスワード（設定した場合は第 2 パスワードも）は、設定ボリュームを失ったときの復号に必要なため別途控えておいてください。
+
+### 起動して確認する
+
+```bash
+docker compose up -d --wait
+docker compose exec -u melon app ls -la /mnt/storage
+```
+
+`docker compose logs app` に `entrypoint: mounted /mnt/storage` と出ていればマウント済みです。
+
+### 動作
+
+- Docker やホストの再起動後も自動でマウントし直します。
+- `rclone` が動いていないときも `app` は起動し、使えるようになるまでマウントを再試行します。マウントされるまで `/mnt/storage` は読み取り専用の空ディレクトリで、`root` を含めどのユーザーも書き込めません。この間 `docker compose up --wait` は `rclone` が unhealthy のためエラーになるので、`docker compose logs rclone` を確認してください。
+- `docker compose` で `rclone` を再起動したり設定変更で作り直したりすると、`app` も再起動されます（`rclone` が異常終了して自動で再起動した場合は、`app` は再起動されません）。
+- ファイルの所有者は `PUID` / `PGID`（既定 `1001`）です。
+- 書き込んだファイルは `rclone_cache` ボリュームに置かれたあと、非同期でクラウドへ送られます。未転送のまま停止した分は次回の起動後に送られますが、送信前に `rclone_cache` を削除すると失われます。
+- NFS には認証がありません。ホストへはポートを公開していませんが、同じ Compose ネットワークのコンテナ（`app` から起動した内側コンテナを含む）からはネットワーク経由で到達できます。
+
+### 無効化する
+
+`compose.override.yaml` で有効化した行を再びコメントアウトしてから、`rclone` コンテナを停止・削除し、起動し直します（コメントアウトしただけでは `rclone` コンテナは動き続けます）。
+
+```bash
+docker compose rm -sf rclone
+docker compose up -d --wait
+```
+
+`rclone_config` と `rclone_cache` は残ります。削除する場合は、未転送のファイルと `crypt` のパスワードを確認してから次を実行します（`melon` はプロジェクト名）。
+
+```bash
+docker volume rm melon_rclone_config melon_rclone_cache
+```
+
 ## アドオン
 
 `addons/` 以下に、機能ごとに分けたアドオンファイルを用意しています。必要なものだけをリポジトリルートの `compose.override.yaml` の `include:` で取り込んで使えます。アドオン固有の環境変数は各アドオンのディレクトリにある `env.example` にあり、詳しい使い方は各アドオンの README を参照してください。
@@ -166,7 +246,6 @@ docker compose up -d --wait
 | アドオン | 概要 |
 |---|---|
 | [Tailscale](addons/tailscale/README.md) | `dind` とネットワーク名前空間を共有して Tailscale を動かす |
-| [rclone](addons/rclone/README.md) | クラウドストレージを `app` の `/mnt/storage/app` にマウントして直接読み書きする |
 
 ## よく使う操作
 

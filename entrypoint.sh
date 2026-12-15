@@ -5,6 +5,7 @@ AGENT=melon
 AGENT_HOME=/home/melon
 CONFIG_DIR="${AGENT_HOME}/.config/melon"
 LOCK_FILE="${CONFIG_DIR}/volume.lock"
+STORAGE_DIR=/mnt/storage
 
 fail() { echo "entrypoint: $*" >&2; exit 1; }
 
@@ -64,6 +65,33 @@ reown_tree() {
   chown -h "${uid}:${gid}" "${dir}"
 }
 
+# mount_storage: rclone サービスが NFS で提供するストレージを /mnt/storage にマウントする
+mount_storage() {
+  local ip opts=port=2049,mountport=2049,vers=3,tcp,nolock,soft
+  ip="$(getent hosts rclone | awk 'NR == 1 { print $1 }')"
+  [ -n "${ip}" ] || { echo "name not found"; return 1; }
+  mount -t nfs -o "${opts},addr=${ip}" "${ip}:/" "${STORAGE_DIR}" 2>/dev/null \
+    || mount -t nfs -o "${opts}" "${ip}:/" "${STORAGE_DIR}"
+}
+
+# start_storage_mount: マウントが終わるまで /mnt/storage を読み取り専用の空ディレクトリにしておき
+# （root を含めて書き込めない）、rclone が準備できるまでバックグラウンドでマウントを再試行する
+start_storage_mount() {
+  mkdir -p "${STORAGE_DIR}"
+  mount -t tmpfs -o ro,size=4k,mode=0755 tmpfs "${STORAGE_DIR}" \
+    || fail "failed to prepare ${STORAGE_DIR} (RCLONE_MOUNT=1 needs SYS_ADMIN)"
+  (
+    exec 9>&-
+    local last=none error
+    until error="$(mount_storage 2>&1)"; do
+      [ "${error}" = "${last}" ] || echo "entrypoint: waiting for rclone: ${error}" >&2
+      last="${error}"
+      sleep 2
+    done
+    echo "entrypoint: mounted ${STORAGE_DIR}" >&2
+  ) &
+}
+
 root_stage() {
   local init_only=0
   if [ "${1:-}" = --init-only ]; then
@@ -109,6 +137,8 @@ root_stage() {
   ensure_dir "${AGENT_HOME}/orca" "${uid}" "${gid}"
   ensure_dir "${AGENT_HOME}/orca/workspaces" "${uid}" "${gid}"
   [ "${init_only}" = 0 ] || exit 0
+
+  [ "${RCLONE_MOUNT:-}" != 1 ] || start_storage_mount
 
   # melon に権限を落としてこのスクリプトを melon として再実行する（fd 9 のロックは維持される）
   exec setpriv --reuid="${AGENT}" --regid="${AGENT}" --init-groups \

@@ -6,7 +6,6 @@
 # アドオンの有効化例（必要な行だけコメントを外す。詳細は各アドオンの README.md を参照）
 # include:
 #   - addons/tailscale/tailscale.yaml
-#   - addons/rclone/rclone.yaml
 
 services:
   app:
@@ -17,11 +16,17 @@ services:
       additional_contexts:
         melon-base: "service:app-init"
 
-    # rclone アドオンで app に /mnt/storage/app をマウントする例（詳細は addons/rclone/README.md）
-    # extends:
-    #   file: addons/rclone/client.yaml
-    #   service: client
-    # entrypoint: [mount-storage.sh, app, melon-entrypoint.sh]
+    # クラウドストレージを /mnt/storage にマウントする例（下の rclone の行とあわせてコメントを外す。詳細は README.md の「クラウドストレージ」を参照）
+    # environment:
+    #   RCLONE_MOUNT: "1"
+    # cap_add:
+    #   - SYS_ADMIN
+    # security_opt:
+    #   - apparmor:unconfined
+    # depends_on:
+    #   rclone:
+    #     condition: service_started
+    #     restart: true
 
     # ボリュームマウントの追加例
     # ホスト側のファイル権限が合わない場合は、.env などで PUID / PGID をホストユーザーに合わせると解消できます。
@@ -32,3 +37,7 @@ services:
   # Orca のポートをホストへ公開しない例（Tailscale 経由だけで接続する場合など。詳細は addons/tailscale/README.md）
   # dind:
   #   ports: !reset []
+
+  # クラウドストレージを使う場合に rclone を起動する（上の app の例とあわせてコメントを外す）
+  # rclone:
+  #   profiles: !reset []
