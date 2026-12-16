@@ -2,7 +2,7 @@
 # TS_AUTHKEY で認証するか、docker compose run の一時コンテナでブラウザ認証する（詳細は同じディレクトリの README.md を参照。状態は tailscale_state ボリュームに永続化される）。
 services:
   tailscale:
-    image: tailscale/tailscale:v1.106.5
+    image: tailscale/tailscale:v1.106.6
     network_mode: "service:dind"
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:-}
