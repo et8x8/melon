@@ -170,7 +170,7 @@ RUN set -eux; \
 
 # Orca（公式手順: Debian/Ubuntu で apt により .deb パッケージをインストール）
 #   https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx
-ARG ORCA_VERSION=v1.4.313
+ARG ORCA_VERSION=v1.4.314
 RUN set -eux; \
     orca_deb="orca-ide_${ORCA_VERSION#v}_${TARGETARCH}.deb"; \
     curl -fL --retry 3 -o "/tmp/${orca_deb}" \
@@ -224,7 +224,7 @@ RUN set -eux; \
 # npm 12 では `allow-scripts` に指定したパッケージのみインストールスクリプトが実行される。
 # 本パッケージの postinstall は bin/claude.exe スタブをネイティブバイナリで置き換えるため、
 # ここで許可している。
-ARG CLAUDE_CODE_VERSION=2.1.352
+ARG CLAUDE_CODE_VERSION=2.1.353
 RUN set -eux; \
     NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
       --allow-scripts=@anthropic-ai/claude-code \
