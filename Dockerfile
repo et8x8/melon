@@ -170,7 +170,7 @@ RUN set -eux; \
 
 # Orca（公式手順: Debian/Ubuntu で apt により .deb パッケージをインストール）
 #   https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx
-ARG ORCA_VERSION=v1.4.314
+ARG ORCA_VERSION=v1.4.316
 RUN set -eux; \
     orca_deb="orca-ide_${ORCA_VERSION#v}_${TARGETARCH}.deb"; \
     curl -fL --retry 3 -o "/tmp/${orca_deb}" \
@@ -257,7 +257,7 @@ RUN set -eux; \
 # 本パッケージの postinstall は実行環境に合ったネイティブバイナリを選んで配置するため、
 # `allow-scripts` で許可している（公式ドキュメントの bun / pnpm の手順も同じスクリプトを明示的に許可）。
 # 公式のインストール状態を維持するため、インストール後のパッケージ内容には手を加えない。
-ARG OPENCODE_VERSION=2.6.4
+ARG OPENCODE_VERSION=2.6.6
 RUN set -eux; \
     NPM_CONFIG_PREFIX=/opt/agents/npm-global npm install -g \
       --allow-scripts=@opencode/cli \
