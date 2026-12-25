@@ -165,12 +165,32 @@ services:
       - no-new-privileges:true
     restart: unless-stopped
 
+  # クラウドストレージ（rclone リモート crypt の storage ディレクトリ）を NFS で提供し、app が /mnt/storage にマウントする。
+  # 既定では起動しない（compose.override.yaml で有効化する。詳細は README.md の「クラウドストレージ」を参照）
+  rclone:
+    image: rclone/rclone:1.76.1
+    profiles: [rclone]
+    command: serve nfs crypt:storage --addr 0.0.0.0:2049 --vfs-cache-mode full --nfs-cache-type disk --uid ${PUID:-1001} --gid ${PGID:-1001} --umask 007
+    volumes:
+      - rclone_config:/config/rclone
+      - rclone_cache:/root/.cache/rclone
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "2049"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    restart: unless-stopped
+
 volumes:
   home:
   nix:
   dind_certs_ca:
   dind_certs_client:
   dind_data:
+  rclone_config:
+  rclone_cache:
   # app と dind が共有する /tmp（メモリ上の tmpfs。誰でも書けて、他人のファイルは消せない 1777）
   docker_shared_tmp:
     driver: local
