@@ -210,3 +210,21 @@ ORCA_PORT=6770 ORCA_PAIRING_ADDRESS=127.0.0.1 docker compose -p melon-sub up -d 
   - 既存の永続ボリューム（`/home/melon`・`/nix`）の所有権は起動時に自動で付け替えられます（配下にバインドマウントしたホストのディレクトリは対象外）。ただし共有 `/tmp` に旧 UID 所有の一時ファイルが残るのを防ぐため、`PUID` / `PGID` を変更する場合は `docker compose down` してから起動し直してください。
 - **同一ボリュームの重複起動は不可**
   - 1 つの `home` ボリュームを同時に使用できる `app` コンテナは 1 つだけです。同じボリュームに対して 2 つ目を起動しようとするとエラーで終了します。
+
+## コンテナイメージ（GHCR）
+
+`main` ブランチで `Dockerfile`、`entrypoint.sh`、`.dockerignore`、`.github/workflows/container-image.yaml` のいずれかが更新されると、GitHub Actions が `amd64` / `arm64` 対応のイメージをビルドし、`ghcr.io/et8x8/melon` へ自動で push します。
+
+付与されるタグは次の 2 種類です。
+
+- `latest`: ビルドに使うファイルの内容が現在の `main` と同じ場合にのみ付与され、古いコミットの実行をやり直しても古いイメージには戻らない
+- `sha-<短縮コミットハッシュ>`: ビルド元のコミットの先頭 7 文字
+
+パッケージは非公開のため、pull するには `read:packages` 権限を持つ GitHub の personal access token (classic) で `docker login ghcr.io` を行う必要があります。トークンをコマンド履歴や画面に残さないよう、次のように `--password-stdin` で標準入力から渡してください。
+
+```bash
+# 実行後にトークンを貼り付けて Enter を押す（画面には表示されない）
+read -rs GHCR_TOKEN
+printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u <GitHubユーザー名> --password-stdin
+unset GHCR_TOKEN
+```
