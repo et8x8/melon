@@ -170,7 +170,7 @@ RUN set -eux; \
 
 # Orca（公式手順: Debian/Ubuntu で apt により .deb パッケージをインストール）
 #   https://github.com/stablyai/orca/blob/main/docs/site/content/docs/install.mdx
-ARG ORCA_VERSION=v1.4.321
+ARG ORCA_VERSION=v1.4.322
 RUN set -eux; \
     orca_deb="orca-ide_${ORCA_VERSION#v}_${TARGETARCH}.deb"; \
     curl -fL --retry 3 -o "/tmp/${orca_deb}" \
